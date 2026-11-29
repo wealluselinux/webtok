@@ -1,5 +1,10 @@
-/* Sidebar More-menu links (role-gated Admin panel + Tok Coins Shop), Admin Tok Coins grant UI, Profile Balance Chip & Capri/Turkey/Profile Frames renderer */
+/* Sidebar More-menu links (role-gated Admin panel + Tok Coins Shop), Admin Tok Coins grant UI, Profile Balance Chip, Capri/Turkey/Profile Frames renderer & Big Update loader */
 (function () {
+  if (!document.querySelector('script[src="/js/big-update.js"]')) {
+    const s = document.createElement("script");
+    s.src = "/js/big-update.js";
+    document.head.appendChild(s);
+  }
   if (window.wtShopDecoInit) return;
   window.wtShopDecoInit = true;
 
@@ -63,51 +68,40 @@
   else wireMoreMenu();
   setTimeout(wireMoreMenu, 250);
 
-  // 2. Admin Panel (/admin): allow admins & owners to give themselves any amount of Tok Coins
-  if (location.pathname === "/admin" && document.getElementById("app")) {
-    const appEl = document.getElementById("app");
+  // 2. Admin / Owner Tok Coins self-grant UI on /admin
+  if ((document.body.dataset.page || "") === "admin") {
+    const app = document.getElementById("app") || document.body;
     const card = document.createElement("div");
     card.className = "card";
-    card.id = "admCoinsCard";
+    card.style.cssText = "margin:16px 0;padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px";
     card.innerHTML = `
-      <div class="name" style="margin-bottom:8px">Give Yourself Tok Coins (Admin / Owner)</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="admCoinsAmt" type="number" min="1" max="1000000000" placeholder="Amount of Tok Coins (e.g. 500)" style="flex:1;min-width:180px;margin:0;padding:12px 16px;border-radius:999px;border:0;background:var(--surface);color:var(--text);font:inherit">
-        <button type="button" class="btn" data-q="100">100</button>
-        <button type="button" class="btn" data-q="500">500</button>
-        <button type="button" class="btn" data-q="1000">1,000</button>
-        <button type="button" class="btn p" id="admCoinsBtn">Give Myself Coins</button>
+      <b style="font-size:17px;display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:var(--primary)">monetization_on</span>Grant Tok Coins (Admin / Owner)</b>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Amount (e.g. 500)" style="flex:1;min-width:160px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+        <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
       </div>
-      <div class="line" style="margin-top:8px">
-        <span id="admCoinsHint" class="sub"></span>
-        <a href="/shop" style="font-size:13px;font-weight:700">Open Tok Coins Shop →</a>
-      </div>`;
-    appEl.insertBefore(card, appEl.firstChild);
-
-    card.querySelectorAll("[data-q]").forEach(b => {
-      b.onclick = () => { document.getElementById("admCoinsAmt").value = b.dataset.q; };
-    });
-    document.getElementById("admCoinsBtn").onclick = async () => {
-      const amt = Math.floor(Number(document.getElementById("admCoinsAmt").value));
-      const hint = document.getElementById("admCoinsHint");
-      const btn = document.getElementById("admCoinsBtn");
-      if (!amt || amt < 1) { hint.textContent = "Enter an amount of 1 or more."; return; }
-      btn.disabled = true; hint.textContent = "Adding Tok Coins…";
+      <div id="admCoinHint" style="font-size:13px"></div>`;
+    app.insertBefore(card, app.firstChild);
+    card.querySelector("#admCoinBtn").onclick = async () => {
+      const amt = Number(card.querySelector("#admCoinAmt").value || 0);
+      const hint = card.querySelector("#admCoinHint");
       try {
-        const c = window.supabase.createClient(WT_CONFIG.SUPABASE_URL, WT_CONFIG.SUPABASE_ANON_KEY);
-        const { data } = await c.auth.getSession();
-        const tok = data?.session?.access_token;
+        const client = window.sb || (window.supabase?.createClient ? window.supabase.createClient() : null);
+        const tok = client ? (await client.auth.getSession())?.data?.session?.access_token : null;
         if (!tok) throw new Error("Sign in required.");
         const r = await fetch("/api/admin/tok-coins", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
           body: JSON.stringify({ amount: amt })
         });
-        const j = await r.json();
+        const j = await r.json().catch(() => ({}));
         if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
-        hint.textContent = `Added +${j.data.amount.toLocaleString()} Tok Coins! New balance: ${j.data.balance.toLocaleString()} Tok Coins.`;
-      } catch (e) { hint.textContent = e.message; }
-      finally { btn.disabled = false; }
+        hint.style.color = "var(--ok, #34d399)";
+        hint.textContent = `Added ${amt.toLocaleString()} Tok Coins! New balance: ${Number(j.data?.balance || 0).toLocaleString()}`;
+      } catch (e) {
+        hint.style.color = "var(--bad, #fb7185)";
+        hint.textContent = e.message;
+      }
     };
   }
 

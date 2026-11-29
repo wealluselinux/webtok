@@ -90,16 +90,13 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
   // Strip X-Frame-Options at the very top of Express stack so all pages & static files work in iframes
   app.use((_req, res, next) => {
     const origSet = res.setHeader.bind(res);
-    res.setHeader = (name, val) => {
+    res.setHeader = (name, value) => {
       if (String(name).toLowerCase() === "x-frame-options") return res;
-      return origSet(name, val);
+      return origSet(name, value);
     };
     res.removeHeader("X-Frame-Options");
     next();
   });
-  if (app._router?.stack?.length > 1) {
-    app._router.stack.unshift(app._router.stack.pop());
-  }
 
   let ready = false;
   async function ensureTables() {
@@ -597,4 +594,6 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
     };
     return { data: { avatar: find(eq.avatar_deco), profile: find(eq.profile_deco) }, error: null };
   }));
+
+  require("./community")({ app, db, run, wrap, uidFrom, HttpError, nowIso, getWallet, catalog: CATALOG });
 };
