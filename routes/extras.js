@@ -2966,7 +2966,7 @@ Status: ${status}
   }));
 
 
-  /* ---------- /computer Built-in Web Proxy (with optional Spare Chromebook Relay) ---------- */
+  /* ---------- /computer Built-in Web Proxy (Auto-Fallback + Backup Proxies + Spare Chromebook Relay) ---------- */
   function isPrivateHost(host) {
     const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
     return !h || h === "localhost" || h === "127.0.0.1" || h === "::1" || h.startsWith("10.")
@@ -2974,25 +2974,40 @@ Status: ${status}
       || h.endsWith(".local") || h.endsWith(".internal");
   }
 
+  async function fetchViaProxyMode(targetStr, mode, relay, fetchOpts) {
+    if (mode === "relay" && relay) {
+      const sep = relay.includes("?") ? "&" : "?";
+      return fetch(`${relay}${sep}url=${encodeURIComponent(targetStr)}`, fetchOpts);
+    }
+    if (mode === "allorigins") {
+      return fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetStr)}`, { ...fetchOpts, method: "GET", body: undefined });
+    }
+    if (mode === "corsproxy") {
+      return fetch(`https://corsproxy.io/?url=${encodeURIComponent(targetStr)}`, fetchOpts);
+    }
+    if (mode === "codetabs") {
+      return fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetStr)}`, { ...fetchOpts, method: "GET", body: undefined });
+    }
+    return fetch(targetStr, fetchOpts);
+  }
+
   app.all("/api/pc/proxy", limit(240, 60000), async (req, res) => {
     try {
       const rawUrl = String(req.query.url || "").trim();
       const relay = String(req.query.relay || "").trim();
+      const reqMode = String(req.query.mode || (relay ? "relay" : "builtin")).trim().toLowerCase();
       let target;
       try { target = new URL(rawUrl); } catch { return res.status(400).send("Invalid proxy URL."); }
       if (!["http:", "https:"].includes(target.protocol) || isPrivateHost(target.hostname)) {
         return res.status(403).send("Blocked or unsupported proxy target.");
       }
 
-      let fetchUrl = target.toString();
       if (relay) {
         let rParsed;
         try { rParsed = new URL(relay); } catch { return res.status(400).send("Invalid relay URL."); }
         if (!["http:", "https:"].includes(rParsed.protocol) || isPrivateHost(rParsed.hostname)) {
           return res.status(403).send("Invalid relay host.");
         }
-        const sep = relay.includes("?") ? "&" : "?";
-        fetchUrl = `${relay}${sep}url=${encodeURIComponent(target.toString())}`;
       }
 
       const hdrs = {
@@ -3011,15 +3026,49 @@ Status: ${status}
         if (req.headers["content-type"]) hdrs["Content-Type"] = req.headers["content-type"];
       }
 
-      const upstream = await fetch(fetchUrl, fetchOpts);
+      const candidates = reqMode === "relay" && relay
+        ? ["relay", "builtin", "corsproxy", "allorigins"]
+        : reqMode === "corsproxy"
+          ? ["corsproxy", "builtin", "allorigins", "codetabs"]
+          : reqMode === "allorigins"
+            ? ["allorigins", "builtin", "corsproxy", "codetabs"]
+            : reqMode === "codetabs"
+              ? ["codetabs", "builtin", "corsproxy", "allorigins"]
+              : ["builtin", "corsproxy", "allorigins", "codetabs"];
+
+      let upstream = null;
+      let usedMode = reqMode;
+      let lastErr = "";
+      for (const m of candidates) {
+        try {
+          const r = await fetchViaProxyMode(target.toString(), m, relay, fetchOpts);
+          if (r && (r.ok || (r.status < 400))) {
+            upstream = r;
+            usedMode = m;
+            break;
+          }
+          lastErr = `${m}: HTTP ${r ? r.status : "?"}`;
+          if (!upstream) upstream = r;
+        } catch (err) {
+          lastErr = `${m}: ${err?.message || "failed"}`;
+        }
+      }
+
+      if (!upstream) {
+        return res.status(502).type("html").send(`<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>Proxy could not load this site</h2><p>${lastErr || "Connection failed"}</p><p>Try switching to a Backup Proxy or your Spare Chromebook Relay in <b>Settings → System &amp; Browser</b>.</p></body>`);
+      }
+
       const ct = String(upstream.headers.get("content-type") || "application/octet-stream");
-      const finalUrl = (!relay && upstream.url && upstream.url.startsWith("http")) ? upstream.url : target.toString();
+      const finalUrl = (usedMode === "builtin" && upstream.url && upstream.url.startsWith("http")) ? upstream.url : target.toString();
+      const modeParam = reqMode && reqMode !== "builtin" ? `&mode=${encodeURIComponent(reqMode)}` : "";
       const relayParam = relay ? `&relay=${encodeURIComponent(relay)}` : "";
       const mkProxy = u => {
         try {
-          const abs = new URL(u, finalUrl).toString();
+          const s = String(u || "").trim();
+          if (!s || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:") || s.startsWith("#") || s.includes("/api/pc/proxy?url=")) return u;
+          const abs = new URL(s, finalUrl).toString();
           if (!/^https?:\/\//i.test(abs)) return u;
-          return `/api/pc/proxy?url=${encodeURIComponent(abs)}${relayParam}`;
+          return `/api/pc/proxy?url=${encodeURIComponent(abs)}${modeParam}${relayParam}`;
         } catch { return u; }
       };
 
@@ -3029,9 +3078,13 @@ Status: ${status}
 
       if (ct.includes("text/html")) {
         let html = await upstream.text();
+        if (!html || !html.trim()) {
+          return res.status(502).type("html").send(`<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>Empty response from ${target.hostname}</h2><p>This site returned an empty page (status ${upstream.status}, proxy: ${usedMode}). Try switching proxy mode or using your Spare Chromebook Relay in <b>Settings → System &amp; Browser</b>.</p></body>`);
+        }
         const hook = `<base href="${finalUrl.replace(/"/g, "&quot;")}">
 <script>
 (() => {
+  const MODE = ${JSON.stringify(modeParam)};
   const RELAY = ${JSON.stringify(relayParam)};
   const BASE = ${JSON.stringify(finalUrl)};
   const px = u => {
@@ -3041,9 +3094,13 @@ Status: ${status}
       if (s.includes("/api/pc/proxy?url=")) return s;
       const abs = new URL(s, BASE).toString();
       if (!/^https?:\\/\\//i.test(abs)) return s;
-      return "/api/pc/proxy?url=" + encodeURIComponent(abs) + RELAY;
+      return "/api/pc/proxy?url=" + encodeURIComponent(abs) + MODE + RELAY;
     } catch { return u; }
   };
+  const origPush = history.pushState.bind(history);
+  const origReplace = history.replaceState.bind(history);
+  history.pushState = (st, t, u) => { try { return origPush(st, t, u ? px(u) : u); } catch {} };
+  history.replaceState = (st, t, u) => { try { return origReplace(st, t, u ? px(u) : u); } catch {} };
   const origFetch = window.fetch;
   window.fetch = function(input, init) {
     if (typeof input === "string") input = px(input);
@@ -3053,6 +3110,11 @@ Status: ${status}
   const origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function(m, u, ...rest) {
     return origOpen.call(this, m, px(u), ...rest);
+  };
+  const origSetAttr = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(k, v) {
+    if (/^(src|href|action)$/i.test(String(k)) && typeof v === "string") v = px(v);
+    return origSetAttr.call(this, k, v);
   };
   document.addEventListener("click", e => {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -3065,7 +3127,8 @@ Status: ${status}
 })();
 </script>`;
         html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
-        html = html.replace(/(src|href|action)=(["'])(https?:\/\/[^"']+|\/\/[^"']+)\2/gi, (m, attr, q, u) => `${attr}=${q}${mkProxy(u)}${q}`);
+        html = html.replace(/\s+integrity=(["'])[^"']*\1/gi, "");
+        html = html.replace(/(src|href|action)=(["'])([^"']+)\2/gi, (m, attr, q, u) => `${attr}=${q}${mkProxy(u)}${q}`);
         if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, m => m + "\n" + hook);
         else html = hook + html;
         return res.send(html);
@@ -3073,14 +3136,14 @@ Status: ${status}
 
       if (ct.includes("text/css")) {
         let css = await upstream.text();
-        css = css.replace(/url\((["']?)(https?:\/\/[^)"']+|\/\/[^)"']+)\1\)/gi, (m, q, u) => `url(${q}${mkProxy(u)}${q})`);
+        css = css.replace(/url\((["']?)([^)"']+)\1\)/gi, (m, q, u) => `url(${q}${mkProxy(u)}${q})`);
         return res.send(css);
       }
 
       const buf = Buffer.from(await upstream.arrayBuffer());
       return res.send(buf);
     } catch (e) {
-      return res.status(502).send(`Proxy error: ${e?.message || "Failed to load site"}`);
+      return res.status(502).type("html").send(`<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>Proxy error</h2><p>${e?.message || "Failed to load site"}</p></body>`);
     }
   });
 
