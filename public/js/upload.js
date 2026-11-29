@@ -313,9 +313,6 @@ function initFullUploadUI(targetEl) {
     .up-snd-link{font-size:12px;font-weight:700;color:var(--primary);text-decoration:none;white-space:nowrap}
     .up-snd-link:hover{text-decoration:underline}
     .up-tt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);padding:12px 16px;border-radius:var(--r-xl)}
-    .up-auto-box{background:var(--card);padding:16px 18px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:10px}
-    .up-auto-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-    .up-auto-item{background:var(--surface);padding:10px 14px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
     .up-silent-alert{background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.35);color:var(--text);padding:10px 12px;border-radius:14px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
     .up-sp-bg{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px}
     .up-sp-card{background:var(--card);color:var(--text);width:min(540px,96vw);max-height:86vh;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
@@ -349,25 +346,6 @@ function initFullUploadUI(targetEl) {
       <div class="up-tt-row">
         <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok video link to auto-import video, bio & #hashtags…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
         <button type="button" class="btn primary" id="upTiktokBtn">Import TikTok</button>
-      </div>
-      <div class="up-auto-box" id="upAutoTtBox">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <b style="font-size:15px;display:flex;align-items:center;gap:6px"><span class="ms" style="font-size:18px;color:var(--primary)">schedule_send</span>Scheduled TikTok Auto-Uploader</b>
-          <span style="font-size:12px;color:var(--muted)">Min 5 min · Auto-pauses at night (10 PM–7 AM)</span>
-        </div>
-        <div class="up-auto-row">
-          <input type="text" id="upAutoUser" placeholder="TikTok @username (e.g. @creator)" style="flex:1;min-width:180px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
-          <select id="upAutoInt" style="background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
-            <option value="5">Every 5 min (Max)</option>
-            <option value="10" selected>Every 10 min</option>
-            <option value="15">Every 15 min</option>
-            <option value="30">Every 30 min</option>
-            <option value="60">Every 60 min</option>
-          </select>
-          <button type="button" class="btn primary" id="upAutoAdd">Start Auto-Uploader</button>
-        </div>
-        <div class="hint" id="upAutoHint" style="margin:0"></div>
-        <div id="upAutoList" style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
       <div class="up-bar-wrap hidden" id="upBarWrap">
         <div class="up-bar-head">
@@ -478,123 +456,6 @@ function initFullUploadUI(targetEl) {
   $("upTiktokUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); importTiktok(); } };
   $("upSubmit").onclick = submitBatchUpload;
 
-
-  async function syncTikTokFromBrowser(scheduleId, username, accessToken) {
-    try {
-      const clean = String(username || "").replace(/^@+/, "").trim();
-      if (!clean) return 0;
-      const r = await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(clean)}&count=20`);
-      const j = await r.json().catch(() => null);
-      const raw = j?.data?.videos || j?.data?.aweme_list || [];
-      const mapped = raw.map(v => {
-        let play = String(v.play || v.hdplay || v.wmplay || "").trim();
-        if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
-        const rawTitle = String(v.title || v.desc || "").trim();
-        return {
-          vid: String(v.video_id || v.aweme_id || v.id || ""),
-          title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
-          description: rawTitle.slice(0, 300),
-          hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
-          playUrl: play
-        };
-      }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
-      if (!mapped.length) return 0;
-      const sr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(scheduleId)}/seed`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
-        body: JSON.stringify({ username: clean, videos: mapped })
-      });
-      const sj = await sr.json().catch(() => ({}));
-      return sj?.data?.seeded || mapped.length;
-    } catch { return 0; }
-  }
-
-  async function loadAutoSchedules() {
-    const listEl = $("upAutoList"), hint = $("upAutoHint");
-    if (!listEl) return;
-    try {
-      const { data: { session } } = await sb.auth.getSession();
-      if (!session?.access_token) return;
-      const r = await fetch("/api/tiktok-schedules", { headers: { Authorization: "Bearer " + session.access_token } });
-      const j = await r.json().catch(() => ({}));
-      const rows = Array.isArray(j?.data) ? j.data : [];
-      if (!rows.length) {
-        listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted)">No TikTok auto-upload schedules yet.</div>';
-        return;
-      }
-      listEl.innerHTML = "";
-      rows.forEach(s => {
-        const div = document.createElement("div");
-        div.className = "up-auto-item";
-        div.innerHTML = `
-          <div>
-            <b>@${escapeHtml(s.tiktok_username)}</b> · Every <b>${Number(s.interval_minutes)} min</b> · <span style="color:${s.enabled ? "#34d399" : "var(--muted)"};font-weight:700">${s.enabled ? "Active" : "Paused"}</span>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px">${escapeHtml(s.last_status || "Waiting")} (Night shutoff: 10 PM–7 AM)</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn sm" data-act="run">Run 1 Now</button>
-            <button type="button" class="btn sm" data-act="toggle">${s.enabled ? "Pause" : "Resume"}</button>
-            <button type="button" class="btn sm bad" data-act="del">Delete</button>
-          </div>`;
-        div.querySelector('[data-act="run"]').onclick = async b => {
-          b.target.disabled = true; b.target.textContent = "Running…";
-          try {
-            let rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
-            let rj = await rr.json().catch(() => ({}));
-            if (rr.ok && rj.data?.none) {
-              const seeded = await syncTikTokFromBrowser(s.id, s.tiktok_username, session.access_token);
-              if (seeded > 0) {
-                rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
-                rj = await rr.json().catch(() => ({}));
-              }
-            }
-            if (!rr.ok || rj.error) throw new Error(rj.error?.message || "Run failed");
-            hint.textContent = rj.data?.posted ? `Posted "${rj.data.posted}" from @${s.tiktok_username}!` : (rj.data?.details || rj.data?.message || "Checked @"+s.tiktok_username);
-            hint.className = "hint ok";
-            loadAutoSchedules();
-          } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; b.target.disabled = false; b.target.textContent = "Run 1 Now"; }
-        };
-        div.querySelector('[data-act="toggle"]').onclick = async () => {
-          await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/toggle`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
-          loadAutoSchedules();
-        };
-        div.querySelector('[data-act="del"]').onclick = async () => {
-          await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}`, { method: "DELETE", headers: { Authorization: "Bearer " + session.access_token } });
-          loadAutoSchedules();
-        };
-        listEl.appendChild(div);
-      });
-    } catch {}
-  }
-  if ($("upAutoAdd")) {
-    $("upAutoAdd").onclick = async () => {
-      const u = ($("upAutoUser")?.value || "").trim().replace(/^@+/, "");
-      const mins = Math.max(5, Number($("upAutoInt")?.value || 10));
-      const hint = $("upAutoHint");
-      if (!u) { hint.textContent = "Enter a TikTok @username first."; hint.className = "hint bad"; return; }
-      $("upAutoAdd").disabled = true;
-      try {
-        const { data: { session } } = await sb.auth.getSession();
-        if (!session?.access_token) throw new Error("Sign in first.");
-        const r = await fetch("/api/tiktok-schedules", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-          body: JSON.stringify({ tiktokUsername: u, intervalMinutes: mins, tzOffsetMin: new Date().getTimezoneOffset() })
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || j.error) throw new Error(j.error?.message || "Could not add schedule.");
-        $("upAutoUser").value = "";
-        const seeded = j.data?.id ? await syncTikTokFromBrowser(j.data.id, u, session.access_token) : 0;
-        hint.textContent = seeded
-          ? `Scheduled @${u} every ${mins} min and loaded ${seeded} videos (pauses 10 PM–7 AM).`
-          : `Scheduled @${u} every ${mins} min (pauses 10 PM–7 AM).`;
-        hint.className = "hint ok";
-        loadAutoSchedules();
-      } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; }
-      finally { $("upAutoAdd").disabled = false; }
-    };
-    loadAutoSchedules();
-  }
 
 }
 
