@@ -648,6 +648,16 @@ module.exports = function mountCommunity({ app, db, run, wrap, uidFrom, HttpErro
         source TEXT NOT NULL,
         cover_url TEXT,
         updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS tiktok_auto_logs (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT,
+        user_id TEXT NOT NULL,
+        tiktok_username TEXT NOT NULL,
+        status TEXT NOT NULL,
+        details TEXT,
+        video_id TEXT,
+        created_at TEXT NOT NULL
       )`
     ], "write");
     extraReady = true;
@@ -709,50 +719,164 @@ module.exports = function mountCommunity({ app, db, run, wrap, uidFrom, HttpErro
     return h >= startH && h < endH;
   }
 
-  async function fetchTikTokProfileVideos(username) {
-    const clean = String(username || "").replace(/^@+/, "").trim();
-    if (!clean) return [];
+  const TT_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+  function mapTikwmVideos(list, clean) {
+    return (Array.isArray(list) ? list : []).map(v => {
+      let play = String(v.play || v.hdplay || v.wmplay || "").trim();
+      if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+      const rawTitle = String(v.title || v.desc || "").trim();
+      return {
+        vid: String(v.video_id || v.aweme_id || v.id || ""),
+        title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+        description: rawTitle.slice(0, 300),
+        hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+        playUrl: play
+      };
+    }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
+  }
+
+  async function resolveSingleTikTokUrl(videoUrl, clean) {
     try {
-      const r = await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(clean)}&count=10`, {
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36", "Referer": "https://www.tikwm.com/" },
+      const r = await fetch("https://www.tikwm.com/api/", {
+        method: "POST",
+        headers: { "User-Agent": TT_BROWSER_UA, "Content-Type": "application/x-www-form-urlencoded", "Referer": "https://www.tikwm.com/", "Origin": "https://www.tikwm.com" },
+        body: `url=${encodeURIComponent(videoUrl)}&hd=1`,
         signal: AbortSignal.timeout(12000)
       });
       const j = await r.json().catch(() => null);
-      const list = j?.data?.videos || j?.data?.aweme_list || [];
-      return list.map(v => {
-        let play = String(v.play || v.hdplay || v.wmplay || "").trim();
+      if (j?.code === 0 && j?.data) {
+        let play = String(j.data.hdplay || j.data.play || j.data.wmplay || "").trim();
         if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+        if (/^https?:\/\//i.test(play)) {
+          const rawTitle = String(j.data.title || "").trim();
+          return {
+            vid: String(j.data.id || videoUrl.split("/").pop()),
+            title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+            description: rawTitle.slice(0, 300),
+            hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+            playUrl: play
+          };
+        }
+      }
+    } catch {}
+    try {
+      const r2 = await fetch(`https://api.tiklydown.eu.org/api/download?url=${encodeURIComponent(videoUrl)}`, {
+        headers: { "User-Agent": TT_BROWSER_UA },
+        signal: AbortSignal.timeout(12000)
+      });
+      const j2 = await r2.json().catch(() => null);
+      const play = String(j2?.video?.noWatermark || j2?.video?.watermark || "").trim();
+      if (/^https?:\/\//i.test(play)) {
+        const rawTitle = String(j2.title || "").trim();
         return {
-          vid: String(v.video_id || v.aweme_id || ""),
-          title: String(v.title || "").replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
-          description: String(v.title || "").slice(0, 300),
-          hashtags: [...new Set((String(v.title || "").match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+          vid: String(j2.id || videoUrl.split("/").pop()),
+          title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+          description: rawTitle.slice(0, 300),
+          hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
           playUrl: play
         };
-      }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
-    } catch {
-      return [];
-    }
+      }
+    } catch {}
+    return null;
+  }
+
+  async function fetchTikTokProfileVideos(username) {
+    const clean = String(username || "").replace(/^@+/, "").trim();
+    if (!clean) return { videos: [], sourceInfo: "empty username" };
+    const notes = [];
+
+    // 1. tikwm POST user/posts
+    try {
+      const r = await fetch("https://www.tikwm.com/api/user/posts", {
+        method: "POST",
+        headers: { "User-Agent": TT_BROWSER_UA, "Content-Type": "application/x-www-form-urlencoded", "Referer": "https://www.tikwm.com/", "Origin": "https://www.tikwm.com" },
+        body: `unique_id=${encodeURIComponent(clean)}&count=12&cursor=0`,
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const mapped = mapTikwmVideos(j?.data?.videos || j?.data?.aweme_list, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm POST" };
+      notes.push(`tikwm POST: ${j?.msg || r.status}`);
+    } catch (e) { notes.push(`tikwm POST err: ${e.message}`); }
+
+    // 2. tikwm GET user/posts
+    try {
+      const r = await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(clean)}&count=12`, {
+        headers: { "User-Agent": TT_BROWSER_UA, "Referer": "https://www.tikwm.com/" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const mapped = mapTikwmVideos(j?.data?.videos || j?.data?.aweme_list, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm GET" };
+      notes.push(`tikwm GET: ${j?.msg || r.status}`);
+    } catch (e) { notes.push(`tikwm GET err: ${e.message}`); }
+
+    // 3. Direct TikTok profile HTML scrape -> resolve first video
+    try {
+      const r = await fetch(`https://www.tiktok.com/@${encodeURIComponent(clean)}`, {
+        headers: { "User-Agent": TT_BROWSER_UA, "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const html = await r.text();
+      const ids = new Set();
+      for (const m of html.matchAll(/\/video\/(\d{15,22})/g)) ids.add(m[1]);
+      for (const m of html.matchAll(/"itemId":"(\d{15,22})"/g)) ids.add(m[1]);
+      if (ids.size) {
+        const out = [];
+        for (const vid of [...ids].slice(0, 5)) {
+          const resolved = await resolveSingleTikTokUrl(`https://www.tiktok.com/@${clean}/video/${vid}`, clean);
+          if (resolved) out.push(resolved);
+        }
+        if (out.length) return { videos: out, sourceInfo: "tiktok direct scrape" };
+      }
+      notes.push(`direct scrape: ${r.status} (${ids.size} ids)`);
+    } catch (e) { notes.push(`direct err: ${e.message}`); }
+
+    // 4. tikwm feed/search fallback filtered by author unique_id
+    try {
+      const r = await fetch(`https://www.tikwm.com/api/feed/search?keywords=${encodeURIComponent(clean)}&count=15`, {
+        headers: { "User-Agent": TT_BROWSER_UA, "Referer": "https://www.tikwm.com/" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const raw = (j?.data?.videos || []).filter(v => String(v.author?.unique_id || "").toLowerCase() === clean.toLowerCase());
+      const mapped = mapTikwmVideos(raw, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm search" };
+      notes.push(`tikwm search: ${raw.length} matches`);
+    } catch (e) { notes.push(`tikwm search err: ${e.message}`); }
+
+    return { videos: [], sourceInfo: notes.join(" | ") };
+  }
+
+  async function logAutoUpload(scheduleId, userId, username, status, details, videoId = null) {
+    try {
+      await ensureExtraTables();
+      await db.execute({
+        sql: "INSERT INTO tiktok_auto_logs (id, schedule_id, user_id, tiktok_username, status, details, video_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
+        args: [crypto.randomUUID(), scheduleId || null, userId, username, status, String(details || "").slice(0, 400), videoId, nowIso()]
+      });
+    } catch {}
   }
 
   async function runOneTikTokSchedule(sch) {
     await ensureExtraTables();
     if (isNightQuietHours(Number(sch.night_start_hour ?? 22), Number(sch.night_end_hour ?? 7), Number(sch.tz_offset_min ?? 300))) {
-      await db.execute({
-        sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?",
-        args: ["Paused for night shutoff (10 PM – 7 AM)", nowIso(), sch.id]
-      });
+      const msg = "Paused for night shutoff (10 PM – 7 AM)";
+      await db.execute({ sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?", args: [msg, nowIso(), sch.id] });
+      await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "night_pause", msg);
       return { skippedNight: true };
     }
-    const videos = await fetchTikTokProfileVideos(sch.tiktok_username);
+    const { videos, sourceInfo } = await fetchTikTokProfileVideos(sch.tiktok_username);
     const posted = (() => { try { return JSON.parse(sch.posted_urls || "[]"); } catch { return []; } })();
     const nextVid = videos.find(v => !posted.includes(v.vid));
     if (!nextVid) {
-      await db.execute({
-        sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?",
-        args: [`No new public videos found for @${sch.tiktok_username}`, nowIso(), sch.id]
-      });
-      return { none: true };
+      const msg = videos.length
+        ? `All ${videos.length} recent videos from @${sch.tiktok_username} already posted`
+        : `No public videos found for @${sch.tiktok_username} (${sourceInfo || "no match"})`;
+      await db.execute({ sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?", args: [msg.slice(0, 200), nowIso(), sch.id] });
+      await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "no_videos", msg);
+      return { none: true, details: msg };
     }
     const id = crypto.randomUUID(), ts = nowIso();
     const tags = nextVid.hashtags.length ? nextVid.hashtags : ["#tiktok", "#webtok"];
@@ -768,12 +892,33 @@ module.exports = function mountCommunity({ app, db, run, wrap, uidFrom, HttpErro
       });
     }
     posted.push(nextVid.vid);
+    const okMsg = `Posted "${nextVid.title}" via ${sourceInfo} at ${ts.slice(11, 16)} UTC`;
     await db.execute({
       sql: "UPDATE tiktok_auto_schedules SET posted_urls = ?, last_run_at = ?, last_status = ? WHERE id = ?",
-      args: [JSON.stringify(posted.slice(-100)), ts, `Posted "${nextVid.title}" at ${ts.slice(11, 16)} UTC`, sch.id]
+      args: [JSON.stringify(posted.slice(-100)), ts, okMsg, sch.id]
     });
+    await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "posted", okMsg, id);
     return { posted: nextVid.title, videoId: id };
   }
+
+  app.get("/api/admin/tiktok-logs", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    await ensureExtraTables();
+    const [logs, schedules] = await Promise.all([
+      run(
+        `SELECT l.*, p.username AS owner_username
+         FROM tiktok_auto_logs l LEFT JOIN profiles p ON p.id = l.user_id
+         ORDER BY l.created_at DESC LIMIT 60`
+      ),
+      run(
+        `SELECT s.*, p.username AS owner_username
+         FROM tiktok_auto_schedules s LEFT JOIN profiles p ON p.id = s.user_id
+         ORDER BY s.created_at DESC`
+      )
+    ]);
+    return { data: { logs, schedules }, error: null };
+  }));
 
   setInterval(async () => {
     try {
