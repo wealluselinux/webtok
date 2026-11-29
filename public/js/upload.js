@@ -478,6 +478,37 @@ function initFullUploadUI(targetEl) {
   $("upTiktokUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); importTiktok(); } };
   $("upSubmit").onclick = submitBatchUpload;
 
+
+  async function syncTikTokFromBrowser(scheduleId, username, accessToken) {
+    try {
+      const clean = String(username || "").replace(/^@+/, "").trim();
+      if (!clean) return 0;
+      const r = await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(clean)}&count=20`);
+      const j = await r.json().catch(() => null);
+      const raw = j?.data?.videos || j?.data?.aweme_list || [];
+      const mapped = raw.map(v => {
+        let play = String(v.play || v.hdplay || v.wmplay || "").trim();
+        if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+        const rawTitle = String(v.title || v.desc || "").trim();
+        return {
+          vid: String(v.video_id || v.aweme_id || v.id || ""),
+          title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+          description: rawTitle.slice(0, 300),
+          hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+          playUrl: play
+        };
+      }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
+      if (!mapped.length) return 0;
+      const sr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(scheduleId)}/seed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+        body: JSON.stringify({ username: clean, videos: mapped })
+      });
+      const sj = await sr.json().catch(() => ({}));
+      return sj?.data?.seeded || mapped.length;
+    } catch { return 0; }
+  }
+
   async function loadAutoSchedules() {
     const listEl = $("upAutoList"), hint = $("upAutoHint");
     if (!listEl) return;
@@ -508,10 +539,17 @@ function initFullUploadUI(targetEl) {
         div.querySelector('[data-act="run"]').onclick = async b => {
           b.target.disabled = true; b.target.textContent = "Running…";
           try {
-            const rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
-            const rj = await rr.json().catch(() => ({}));
+            let rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+            let rj = await rr.json().catch(() => ({}));
+            if (rr.ok && rj.data?.none) {
+              const seeded = await syncTikTokFromBrowser(s.id, s.tiktok_username, session.access_token);
+              if (seeded > 0) {
+                rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+                rj = await rr.json().catch(() => ({}));
+              }
+            }
             if (!rr.ok || rj.error) throw new Error(rj.error?.message || "Run failed");
-            hint.textContent = rj.data?.status === "posted" ? `Posted "${rj.data.title}" from @${s.tiktok_username}!` : (rj.data?.message || "Checked @"+s.tiktok_username);
+            hint.textContent = rj.data?.posted ? `Posted "${rj.data.posted}" from @${s.tiktok_username}!` : (rj.data?.details || rj.data?.message || "Checked @"+s.tiktok_username);
             hint.className = "hint ok";
             loadAutoSchedules();
           } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; b.target.disabled = false; b.target.textContent = "Run 1 Now"; }
@@ -546,7 +584,10 @@ function initFullUploadUI(targetEl) {
         const j = await r.json().catch(() => ({}));
         if (!r.ok || j.error) throw new Error(j.error?.message || "Could not add schedule.");
         $("upAutoUser").value = "";
-        hint.textContent = `Scheduled @${u} every ${mins} min (pauses 10 PM–7 AM).`;
+        const seeded = j.data?.id ? await syncTikTokFromBrowser(j.data.id, u, session.access_token) : 0;
+        hint.textContent = seeded
+          ? `Scheduled @${u} every ${mins} min and loaded ${seeded} videos (pauses 10 PM–7 AM).`
+          : `Scheduled @${u} every ${mins} min (pauses 10 PM–7 AM).`;
         hint.className = "hint ok";
         loadAutoSchedules();
       } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; }
