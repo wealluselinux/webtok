@@ -1004,7 +1004,7 @@
     if (!/^https?:\/\//i.test(val) && !val.startsWith("/")) {
       val = val.includes(".") && !val.includes(" ")
         ? "https://" + val
-        : "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(val);
+        : "https://www.google.com/search?q=" + encodeURIComponent(val);
     }
     if (!cfg.fakeBrowser) {
       curAppHref = val;
