@@ -12,6 +12,8 @@
         customWp: "",
         fakeBrowser: false,
         winBrowser: "edge",
+        proxyEnabled: true,
+        proxyRelay: "",
         ...JSON.parse(localStorage.getItem("wt_pc_look") || "{}")
       };
     } catch {
@@ -440,6 +442,8 @@
             <input type="text" id="pcBrUrl" spellcheck="false" placeholder="Search or enter web address" aria-label="Address bar">
           </div>
           <div class="pc-br-rtools">
+            <button type="button" class="pc-br-nbtn" id="pcBrProxyBtn" title="Toggle Web Tok Proxy (bypass blocks)" style="width:auto;padding:0 8px;gap:4px;font-size:11.5px;font-weight:700"><span class="ms" style="font-size:15px">vpn_lock</span><span>Proxy</span></button>
+            <button type="button" class="pc-br-nbtn" id="pcBrProxyCfg" title="Configure Spare Chromebook / Custom Relay"><span class="ms" style="font-size:16px">tune</span></button>
             <a class="pc-br-nbtn" id="pcBrPop" href="/scroll#fyp" target="_blank" title="Open in real tab"><span class="ms" style="font-size:17px">open_in_new</span></a>
             <button type="button" class="pc-br-nbtn" id="pcBrNtpBtn" title="New Tab"><span class="ms" style="font-size:17px">add_box</span></button>
             <button type="button" class="pc-br-nbtn" data-app="wp_settings" title="Browser Settings"><span class="ms" style="font-size:17px">more_vert</span></button>
@@ -791,18 +795,84 @@
     return frameHost?.querySelector(`iframe[data-tab-id="${tabId}"]`);
   }
 
+
+  function toProxyUrl(href) {
+    const s = String(href || "").trim();
+    if (!s || s.startsWith("/") || s.startsWith(location.origin) || !cfg.proxyEnabled) return s;
+    if (!/^https?:\/\//i.test(s)) return s;
+    const relay = String(cfg.proxyRelay || "").trim();
+    return "/api/pc/proxy?url=" + encodeURIComponent(s) + (relay ? "&relay=" + encodeURIComponent(relay) : "");
+  }
+
+  function updateProxyBtnUI() {
+    const btn = root.querySelector("#pcBrProxyBtn");
+    if (!btn) return;
+    btn.style.color = cfg.proxyEnabled ? "#34d399" : "";
+    btn.style.background = cfg.proxyEnabled ? "rgba(52,211,153,.14)" : "";
+    btn.title = cfg.proxyEnabled
+      ? (cfg.proxyRelay ? `Proxy ON (Relay: ${cfg.proxyRelay})` : "Proxy ON (Web Tok Built-in)")
+      : "Proxy OFF (Direct)";
+  }
+
+  function openProxyRelayModal() {
+    const curRelay = cfg.proxyRelay || "";
+    const dlg = document.createElement("div");
+    dlg.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px";
+    dlg.innerHTML = `
+      <div style="background:var(--card,#1e1b24);color:var(--text,#fff);width:min(520px,95vw);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.5);font-family:inherit">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <b style="font-size:16px">Computer Area Proxy Settings</b>
+          <button type="button" id="pxClose" style="background:none;border:0;color:inherit;font-size:18px;cursor:pointer">✕</button>
+        </div>
+        <div style="font-size:12.5px;opacity:.8;line-height:1.45">
+          <b>Built-in Proxy:</b> Routes external sites through Web Tok's server so school extensions like Linewize only see <code>webtok.onrender.com</code>.<br>
+          <b>Optional Spare Chromebook Relay:</b> If you have a spare Chromebook at home running a tunnel (e.g. Cloudflare Tunnel), paste its URL below so Web Tok routes traffic through your home IP. Leave blank to use Web Tok's built-in proxy.
+        </div>
+        <input type="url" id="pxRelayIn" value="${curRelay.replace(/"/g, "&quot;")}" placeholder="Optional Relay URL (e.g. https://xxxx.trycloudflare.com)" style="width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:var(--bg,#121016);color:inherit;font:inherit">
+        <details style="font-size:12px;opacity:.85;background:rgba(255,255,255,.05);padding:10px;border-radius:12px">
+          <summary style="cursor:pointer;font-weight:700">How to run a relay on your spare Chromebook (Node.js)</summary>
+          <pre style="white-space:pre-wrap;font-size:11px;margin:8px 0 0;user-select:all">node -e "require('http').createServer(async(q,s)=>{const u=new URL(q.url,'http://x').searchParams.get('url');if(!u)return s.end('ok');const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0'}});s.writeHead(r.status,{'Content-Type':r.headers.get('content-type')||'text/html'});s.end(Buffer.from(await r.arrayBuffer()))}).listen(8787)"</pre>
+          <div style="margin-top:6px">Then expose port 8787 with <code>cloudflared tunnel --url http://localhost:8787</code> and paste that URL above.</div>
+        </details>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" id="pxClear" style="padding:8px 14px;border-radius:999px;border:0;background:rgba(255,255,255,.1);color:inherit;cursor:pointer">Use Built-in</button>
+          <button type="button" id="pxSave" style="padding:8px 16px;border-radius:999px;border:0;background:var(--primary,#60cdff);color:#111;font-weight:700;cursor:pointer">Save</button>
+        </div>
+      </div>`;
+    document.body.appendChild(dlg);
+    dlg.querySelector("#pxClose").onclick = () => dlg.remove();
+    dlg.onclick = e => { if (e.target === dlg) dlg.remove(); };
+    dlg.querySelector("#pxClear").onclick = () => {
+      cfg.proxyRelay = "";
+      cfg.proxyEnabled = true;
+      saveCfg(cfg);
+      updateProxyBtnUI();
+      dlg.remove();
+      syncActiveTabView();
+    };
+    dlg.querySelector("#pxSave").onclick = () => {
+      cfg.proxyRelay = dlg.querySelector("#pxRelayIn").value.trim().replace(/\/+$/, "");
+      cfg.proxyEnabled = true;
+      saveCfg(cfg);
+      updateProxyBtnUI();
+      dlg.remove();
+      syncActiveTabView();
+    };
+  }
+
   function ensureTabFrame(tab) {
     if (!frameHost || tab.isNewTab) return null;
+    const targetSrc = toProxyUrl(tab.href);
     let fr = getTabFrame(tab.id);
     if (!fr) {
       fr = document.createElement("iframe");
       fr.className = "pc-iframe";
       fr.dataset.tabId = tab.id;
       fr.setAttribute("allow", "autoplay; microphone; camera; fullscreen; clipboard-write");
-      fr.src = tab.href;
+      fr.src = targetSrc;
       frameHost.insertBefore(fr, brNtp);
-    } else if (fr.getAttribute("src") !== tab.href) {
-      fr.src = tab.href;
+    } else if (fr.getAttribute("src") !== targetSrc) {
+      fr.src = targetSrc;
     }
     return fr;
   }
@@ -932,7 +1002,9 @@
     let val = String(rawVal || "").trim();
     if (!val) return;
     if (!/^https?:\/\//i.test(val) && !val.startsWith("/")) {
-      val = val.includes(".") && !val.includes(" ") ? "https://" + val : "/scroll#fyp";
+      val = val.includes(".") && !val.includes(" ")
+        ? "https://" + val
+        : "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(val);
     }
     if (!cfg.fakeBrowser) {
       curAppHref = val;
@@ -959,6 +1031,7 @@
     }
     const omniIco = root.querySelector("#pcBrOmniIcon");
     if (omniIco) omniIco.src = BROWSER_LOGOS[brType];
+    updateProxyBtnUI();
     const bms = root.querySelector("#pcBrBookmarks");
     if (bms) {
       const bmApps = browserApps().filter(a => a.href);
@@ -1384,6 +1457,14 @@
   root.querySelector("#pcAppClose")?.addEventListener("click", closeApp);
   root.querySelector("#pcBrClose")?.addEventListener("click", closeApp);
   root.querySelector("#pcBrNtpBtn")?.addEventListener("click", () => openNewTab());
+  root.querySelector("#pcBrProxyBtn")?.addEventListener("click", () => {
+    cfg.proxyEnabled = !cfg.proxyEnabled;
+    saveCfg(cfg);
+    updateProxyBtnUI();
+    syncActiveTabView();
+  });
+  root.querySelector("#pcBrProxyCfg")?.addEventListener("click", openProxyRelayModal);
+  updateProxyBtnUI();
   root.querySelector("#pcBrBack")?.addEventListener("click", () => { try { activeFrame()?.contentWindow?.history.back(); } catch {} });
   root.querySelector("#pcBrFwd")?.addEventListener("click", () => { try { activeFrame()?.contentWindow?.history.forward(); } catch {} });
   root.querySelector("#pcBrUrl")?.addEventListener("keydown", e => {
