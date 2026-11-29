@@ -2974,21 +2974,22 @@ Status: ${status}
       || h.endsWith(".local") || h.endsWith(".internal");
   }
 
-  async function fetchViaProxyMode(targetStr, mode, relay, fetchOpts) {
+  async function fetchViaProxyMode(targetStr, mode, relay, baseOpts) {
+    const opts = { ...baseOpts, signal: AbortSignal.timeout(mode === "relay" ? 15000 : 7500) };
     if (mode === "relay" && relay) {
       const sep = relay.includes("?") ? "&" : "?";
-      return fetch(`${relay}${sep}url=${encodeURIComponent(targetStr)}`, fetchOpts);
+      return fetch(`${relay}${sep}url=${encodeURIComponent(targetStr)}`, opts);
     }
     if (mode === "allorigins") {
-      return fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetStr)}`, { ...fetchOpts, method: "GET", body: undefined });
+      return fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetStr)}`, { ...opts, method: "GET", body: undefined });
     }
     if (mode === "corsproxy") {
-      return fetch(`https://corsproxy.io/?url=${encodeURIComponent(targetStr)}`, fetchOpts);
+      return fetch(`https://corsproxy.io/?url=${encodeURIComponent(targetStr)}`, opts);
     }
     if (mode === "codetabs") {
-      return fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetStr)}`, { ...fetchOpts, method: "GET", body: undefined });
+      return fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetStr)}`, { ...opts, method: "GET", body: undefined });
     }
-    return fetch(targetStr, fetchOpts);
+    return fetch(targetStr, opts);
   }
 
   app.all("/api/pc/proxy", limit(240, 60000), async (req, res) => {
@@ -3018,8 +3019,7 @@ Status: ${status}
       const fetchOpts = {
         method: req.method === "POST" ? "POST" : "GET",
         headers: hdrs,
-        redirect: "follow",
-        signal: AbortSignal.timeout(20000)
+        redirect: "follow"
       };
       if (req.method === "POST" && req.body) {
         fetchOpts.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
@@ -3039,18 +3039,33 @@ Status: ${status}
       let upstream = null;
       let usedMode = reqMode;
       let lastErr = "";
-      for (const m of candidates) {
+      const primary = candidates[0];
+      try {
+        const r = await fetchViaProxyMode(target.toString(), primary, relay, fetchOpts);
+        if (r && r.status < 400) {
+          upstream = r;
+          usedMode = primary;
+        } else {
+          lastErr = `${primary}: HTTP ${r ? r.status : "?"}`;
+          upstream = r;
+        }
+      } catch (err) {
+        lastErr = `${primary}: ${err?.name === "TimeoutError" ? "timed out" : (err?.message || "failed")}`;
+      }
+
+      if (!upstream || upstream.status >= 400) {
+        const backups = candidates.slice(1);
         try {
-          const r = await fetchViaProxyMode(target.toString(), m, relay, fetchOpts);
-          if (r && (r.ok || (r.status < 400))) {
-            upstream = r;
-            usedMode = m;
-            break;
-          }
-          lastErr = `${m}: HTTP ${r ? r.status : "?"}`;
-          if (!upstream) upstream = r;
-        } catch (err) {
-          lastErr = `${m}: ${err?.message || "failed"}`;
+          const best = await Promise.any(backups.map(async m => {
+            const r = await fetchViaProxyMode(target.toString(), m, relay, fetchOpts);
+            if (!r || r.status >= 400) throw new Error(`${m}: HTTP ${r ? r.status : "?"}`);
+            return { r, m };
+          }));
+          upstream = best.r;
+          usedMode = best.m;
+        } catch (aggErr) {
+          const errs = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message).join("; ") : "";
+          if (errs) lastErr = `${lastErr}; ${errs}`;
         }
       }
 
