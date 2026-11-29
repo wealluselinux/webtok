@@ -3036,6 +3036,11 @@ Status: ${status}
               ? ["codetabs", "builtin", "corsproxy", "allorigins"]
               : ["builtin", "corsproxy", "allorigins", "codetabs"];
 
+      const trace = [];
+      const addTrace = m => { if (trace.length < 20) trace.push(m); };
+      addTrace(`[proxy] target: ${target.hostname}`);
+      addTrace(`[proxy] trying primary: ${candidates[0]}${relay ? " (" + relay + ")" : ""}`);
+
       let upstream = null;
       let usedMode = reqMode;
       let lastErr = "";
@@ -3045,16 +3050,20 @@ Status: ${status}
         if (r && r.status < 400) {
           upstream = r;
           usedMode = primary;
+          addTrace(`[${primary}] HTTP ${r.status} OK`);
         } else {
           lastErr = `${primary}: HTTP ${r ? r.status : "?"}`;
+          addTrace(`[${primary}] failed (HTTP ${r ? r.status : "?"})`);
           upstream = r;
         }
       } catch (err) {
         lastErr = `${primary}: ${err?.name === "TimeoutError" ? "timed out" : (err?.message || "failed")}`;
+        addTrace(`[${primary}] ${err?.name === "TimeoutError" ? "timed out (7.5s)" : (err?.message || "failed")}`);
       }
 
       if (!upstream || upstream.status >= 400) {
         const backups = candidates.slice(1);
+        addTrace(`[fallback] racing backups: ${backups.join(", ")}`);
         try {
           const best = await Promise.any(backups.map(async m => {
             const r = await fetchViaProxyMode(target.toString(), m, relay, fetchOpts);
@@ -3063,14 +3072,20 @@ Status: ${status}
           }));
           upstream = best.r;
           usedMode = best.m;
+          addTrace(`[${usedMode}] HTTP ${upstream.status} OK`);
         } catch (aggErr) {
           const errs = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message).join("; ") : "";
           if (errs) lastErr = `${lastErr}; ${errs}`;
+          addTrace(`[fallback] all backups failed`);
         }
       }
 
+      const sendErrHtml = (title, msg) => res.status(502).type("html").send(
+        `<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>${title}</h2><p>${msg}</p><p>Try switching to a Backup Proxy or your Spare Chromebook Relay in <b>Settings → System &amp; Browser</b>.</p><script>try{window.parent.postMessage({type:"wt-proxy-trace",trace:${JSON.stringify(trace)}},"*");window.parent.postMessage({type:"wt-proxy-error",message:${JSON.stringify(msg)}},"*")}catch{}</script></body>`
+      );
+
       if (!upstream) {
-        return res.status(502).type("html").send(`<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>Proxy could not load this site</h2><p>${lastErr || "Connection failed"}</p><p>Try switching to a Backup Proxy or your Spare Chromebook Relay in <b>Settings → System &amp; Browser</b>.</p></body>`);
+        return sendErrHtml("Proxy could not load this site", lastErr || "Connection failed");
       }
 
       const ct = String(upstream.headers.get("content-type") || "application/octet-stream");
@@ -3094,11 +3109,16 @@ Status: ${status}
       if (ct.includes("text/html")) {
         let html = await upstream.text();
         if (!html || !html.trim()) {
-          return res.status(502).type("html").send(`<body style="background:#0e0d14;color:#e6e0e9;font-family:system-ui,sans-serif;padding:28px"><h2>Empty response from ${target.hostname}</h2><p>This site returned an empty page (status ${upstream.status}, proxy: ${usedMode}). Try switching proxy mode or using your Spare Chromebook Relay in <b>Settings → System &amp; Browser</b>.</p></body>`);
+          addTrace(`[${usedMode}] empty HTML body (status ${upstream.status})`);
+          return sendErrHtml(`Empty response from ${target.hostname}`, `Site returned an empty page (HTTP ${upstream.status} via ${usedMode}).`);
         }
+        addTrace(`[${usedMode}] rewriting HTML (${html.length} chars)`);
         const hook = `<base href="${finalUrl.replace(/"/g, "&quot;")}">
 <script>
 (() => {
+  try {
+    window.parent.postMessage({ type: "wt-proxy-trace", trace: ${JSON.stringify(trace)}, usedMode: ${JSON.stringify(usedMode)} }, "*");
+  } catch {}
   const MODE = ${JSON.stringify(modeParam)};
   const RELAY = ${JSON.stringify(relayParam)};
   const BASE = ${JSON.stringify(finalUrl)};
