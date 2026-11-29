@@ -189,6 +189,17 @@
     .pc-win.br-firefox .pc-br-omnibox{background:#1c1b22;border-radius:8px;border:1px solid rgba(255,255,255,.14)}
     .pc-win.br-firefox .pc-br-bms{background:#2b2a33}
 
+    /* Proxy Terminal Log (right side) */
+    .pc-px-term{position:absolute;top:10px;right:10px;width:min(350px,44%);max-height:calc(100% - 20px);background:rgba(9,11,16,.93);backdrop-filter:blur(12px);border:1px solid rgba(96,205,255,.38);border-radius:10px;color:#e2e8f0;font-family:"JetBrains Mono","Fira Code",monospace;font-size:11px;line-height:1.45;display:none;flex-direction:column;z-index:15;box-shadow:0 12px 32px rgba(0,0,0,.6);overflow:hidden;transition:opacity .25s}
+    .pc-px-term.show{display:flex;opacity:1}
+    .pc-px-term.err{border-color:rgba(251,113,133,.7)}
+    .pc-px-term-hd{padding:6px 10px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:10.5px;letter-spacing:.4px;border-bottom:1px solid rgba(255,255,255,.08)}
+    .pc-px-term-body{padding:8px 10px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;user-select:text;word-break:break-word}
+    .pc-px-line.ok{color:#34d399}
+    .pc-px-line.warn{color:#fbbf24}
+    .pc-px-line.err{color:#fb7185}
+    .pc-px-line.info{color:#7dd3fc}
+
     /* Browser Content & New Tab Pages */
     .pc-iframe-wrap{flex:1;min-height:0;background:#0e0d14;display:flex;position:relative}
     .pc-iframe{width:100%;height:100%;border:0;flex:1}
@@ -456,6 +467,13 @@
       <div class="pc-iframe-wrap" id="pcFrameHost">
         <iframe class="pc-iframe" id="pcAppFrame" allow="autoplay; microphone; camera; fullscreen; clipboard-write"></iframe>
         <div class="pc-br-ntp" id="pcBrNtp"></div>
+        <div class="pc-px-term" id="pcPxTerm">
+          <div class="pc-px-term-hd">
+            <span id="pcPxTermTitle">PROXY LOG</span>
+            <button type="button" id="pcPxTermClose" style="background:none;border:0;color:inherit;cursor:pointer;font-size:13px;padding:0 2px">✕</button>
+          </div>
+          <div class="pc-px-term-body" id="pcPxTermBody"></div>
+        </div>
       </div>
     </div>`;
 
@@ -830,6 +848,123 @@
     return frameHost?.querySelector(`iframe[data-tab-id="${tabId}"]`);
   }
 
+  const pxTerm = root.querySelector("#pcPxTerm");
+  const pxTermTitle = root.querySelector("#pcPxTermTitle");
+  const pxTermBody = root.querySelector("#pcPxTermBody");
+  let pxWaitTimer = null, pxCheckTimer = null, pxHideTimer = null, pxStartMs = 0;
+
+  root.querySelector("#pcPxTermClose")?.addEventListener("click", () => {
+    pxTerm?.classList.remove("show", "err");
+  });
+
+  function pxLog(msg, cls = "") {
+    if (!pxTermBody) return;
+    const sec = ((Date.now() - pxStartMs) / 1000).toFixed(1).padStart(4, "0");
+    const line = document.createElement("div");
+    line.className = "pc-px-line " + cls;
+    line.textContent = `[${sec}s] ${msg}`;
+    pxTermBody.appendChild(line);
+    pxTermBody.scrollTop = pxTermBody.scrollHeight;
+  }
+
+  function hideProxyTerminal() {
+    clearTimeout(pxWaitTimer);
+    clearTimeout(pxCheckTimer);
+    clearTimeout(pxHideTimer);
+    pxTerm?.classList.remove("show", "err");
+  }
+
+  function startProxyTerminal(rawUrl) {
+    clearTimeout(pxWaitTimer);
+    clearTimeout(pxCheckTimer);
+    clearTimeout(pxHideTimer);
+    if (!pxTerm || !pxTermBody || !/^https?:\/\//i.test(String(rawUrl || "")) || !cfg.proxyEnabled) {
+      pxTerm?.classList.remove("show", "err");
+      return;
+    }
+    pxStartMs = Date.now();
+    pxTermBody.innerHTML = "";
+    pxTerm.classList.remove("err");
+    pxTerm.classList.add("show");
+    pxTerm.style.opacity = "1";
+    let host = rawUrl;
+    try { host = new URL(rawUrl).hostname; } catch {}
+    const modeName = {
+      builtin: "Web Tok Built-in (Auto + Fallbacks)",
+      corsproxy: "Backup Proxy 1 (CorsProxy)",
+      allorigins: "Backup Proxy 2 (AllOrigins)",
+      codetabs: "Backup Proxy 3 (CodeTabs)",
+      relay: cfg.proxyRelay ? `Custom Relay (${cfg.proxyRelay})` : "Custom Relay"
+    }[cfg.proxyMode || "builtin"] || "Web Tok Built-in";
+    if (pxTermTitle) pxTermTitle.textContent = `PROXY · ${host}`;
+    pxLog(`> target: ${rawUrl}`, "info");
+    pxLog(`> proxy: ${modeName}`, "info");
+    pxLog(`> routing via /api/pc/proxy...`);
+    pxWaitTimer = setTimeout(() => {
+      pxLog(`> waiting on upstream / racing backups...`, "warn");
+    }, 2800);
+  }
+
+  function attachProxyFrameCheck(fr, rawUrl) {
+    if (!fr || !/^https?:\/\//i.test(String(rawUrl || "")) || !cfg.proxyEnabled) return;
+    fr.onload = () => {
+      clearTimeout(pxWaitTimer);
+      clearTimeout(pxCheckTimer);
+      pxLog(`> response received, checking render...`);
+      pxCheckTimer = setTimeout(() => {
+        try {
+          const doc = fr.contentDocument;
+          if (!doc || !doc.body) {
+            pxTerm?.classList.add("err");
+            pxLog(`! blank screen detected (no document body)`, "err");
+            pxLog(`> try another Proxy Server in Settings or Spare Chromebook Relay`, "warn");
+            return;
+          }
+          const txt = (doc.body.innerText || "").trim();
+          const media = doc.querySelectorAll("img,video,canvas,svg,iframe,input,button,a").length;
+          if (/^(Proxy could not load|Empty response from|Proxy error)/i.test(txt)) {
+            pxTerm?.classList.add("err");
+            pxLog(`! upstream error — keeping log open`, "err");
+            return;
+          }
+          if (!txt.length && media === 0) {
+            pxTerm?.classList.add("err");
+            pxLog(`! blank / black screen detected (0 text, 0 elements)`, "err");
+            pxLog(`> site may block proxy JS — try CorsProxy/AllOrigins or Spare Chromebook Relay in Settings`, "warn");
+            return;
+          }
+          const title = doc.title ? `"${doc.title.slice(0, 36)}"` : "page";
+          pxLog(`✓ rendered ${title} (${txt.length} chars)`, "ok");
+          pxHideTimer = setTimeout(() => {
+            if (pxTerm && !pxTerm.classList.contains("err")) {
+              pxTerm.style.opacity = "0";
+              setTimeout(() => {
+                if (pxTerm && !pxTerm.classList.contains("err")) pxTerm.classList.remove("show");
+              }, 260);
+            }
+          }, 900);
+        } catch {
+          pxLog(`✓ frame loaded`, "ok");
+          pxHideTimer = setTimeout(() => pxTerm?.classList.remove("show"), 900);
+        }
+      }, 1300);
+    };
+  }
+
+  window.addEventListener("message", e => {
+    const d = e.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "wt-proxy-trace" && Array.isArray(d.trace)) {
+      clearTimeout(pxWaitTimer);
+      d.trace.forEach(line => pxLog(String(line), line.includes("OK") ? "ok" : (line.includes("failed") || line.includes("timed out") ? "warn" : "info")));
+    } else if (d.type === "wt-proxy-error") {
+      clearTimeout(pxWaitTimer);
+      clearTimeout(pxCheckTimer);
+      pxTerm?.classList.add("show", "err");
+      pxLog(`! ${d.message || "Proxy error"}`, "err");
+    }
+  });
+
 
   function toProxyUrl(href) {
     const s = String(href || "").trim();
@@ -923,9 +1058,13 @@
       fr.className = "pc-iframe";
       fr.dataset.tabId = tab.id;
       fr.setAttribute("allow", "autoplay; microphone; camera; fullscreen; clipboard-write");
+      startProxyTerminal(tab.href);
+      attachProxyFrameCheck(fr, tab.href);
       fr.src = targetSrc;
       frameHost.insertBefore(fr, brNtp);
     } else if (fr.getAttribute("src") !== targetSrc) {
+      startProxyTerminal(tab.href);
+      attachProxyFrameCheck(fr, tab.href);
       fr.src = targetSrc;
     }
     return fr;
@@ -1005,6 +1144,7 @@
     if (bpop) bpop.href = tab.href || "/scroll#fyp";
 
     if (tab.isNewTab) {
+      hideProxyTerminal();
       renderNtp();
     } else {
       brNtp?.classList.remove("show");
@@ -1062,7 +1202,11 @@
     }
     if (!cfg.fakeBrowser) {
       curAppHref = val;
-      if (appFrame) appFrame.src = toProxyUrl(val);
+      startProxyTerminal(val);
+      if (appFrame) {
+        attachProxyFrameCheck(appFrame, val);
+        appFrame.src = toProxyUrl(val);
+      }
       return;
     }
     let tab = brTabs.find(t => t.id === activeTabId);
@@ -1135,7 +1279,11 @@
     const pop = root.querySelector("#pcAppPop");
     if (pop) pop.href = app.href;
     const targetAppSrc = toProxyUrl(app.href);
-    if (appFrame && appFrame.getAttribute("src") !== targetAppSrc) appFrame.src = targetAppSrc;
+    if (appFrame && appFrame.getAttribute("src") !== targetAppSrc) {
+      startProxyTerminal(app.href);
+      attachProxyFrameCheck(appFrame, app.href);
+      appFrame.src = targetAppSrc;
+    }
     appWin?.classList.remove("hidden-win");
     syncActiveTabView();
     renderAppLists();
@@ -1533,6 +1681,7 @@
   const maxApp = () => appWin?.classList.toggle("max-win");
   const minApp = () => { appWin?.classList.add("hidden-win"); renderAppLists(); };
   const closeApp = () => {
+    hideProxyTerminal();
     if (appFrame) appFrame.src = "about:blank";
     frameHost?.querySelectorAll("iframe[data-tab-id]").forEach(f => f.remove());
     brTabs = [];
