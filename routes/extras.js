@@ -2965,6 +2965,125 @@ Status: ${status}
     return { data: { logs, schedules }, error: null };
   }));
 
+
+  /* ---------- /computer Built-in Web Proxy (with optional Spare Chromebook Relay) ---------- */
+  function isPrivateHost(host) {
+    const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+    return !h || h === "localhost" || h === "127.0.0.1" || h === "::1" || h.startsWith("10.")
+      || h.startsWith("192.168.") || h.startsWith("169.254.") || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+      || h.endsWith(".local") || h.endsWith(".internal");
+  }
+
+  app.all("/api/pc/proxy", limit(240, 60000), async (req, res) => {
+    try {
+      const rawUrl = String(req.query.url || "").trim();
+      const relay = String(req.query.relay || "").trim();
+      let target;
+      try { target = new URL(rawUrl); } catch { return res.status(400).send("Invalid proxy URL."); }
+      if (!["http:", "https:"].includes(target.protocol) || isPrivateHost(target.hostname)) {
+        return res.status(403).send("Blocked or unsupported proxy target.");
+      }
+
+      let fetchUrl = target.toString();
+      if (relay) {
+        let rParsed;
+        try { rParsed = new URL(relay); } catch { return res.status(400).send("Invalid relay URL."); }
+        if (!["http:", "https:"].includes(rParsed.protocol) || isPrivateHost(rParsed.hostname)) {
+          return res.status(403).send("Invalid relay host.");
+        }
+        const sep = relay.includes("?") ? "&" : "?";
+        fetchUrl = `${relay}${sep}url=${encodeURIComponent(target.toString())}`;
+      }
+
+      const hdrs = {
+        "User-Agent": TT_UA,
+        "Accept": req.headers.accept || "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9"
+      };
+      const fetchOpts = {
+        method: req.method === "POST" ? "POST" : "GET",
+        headers: hdrs,
+        redirect: "follow",
+        signal: AbortSignal.timeout(20000)
+      };
+      if (req.method === "POST" && req.body) {
+        fetchOpts.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+        if (req.headers["content-type"]) hdrs["Content-Type"] = req.headers["content-type"];
+      }
+
+      const upstream = await fetch(fetchUrl, fetchOpts);
+      const ct = String(upstream.headers.get("content-type") || "application/octet-stream");
+      const finalUrl = (!relay && upstream.url && upstream.url.startsWith("http")) ? upstream.url : target.toString();
+      const relayParam = relay ? `&relay=${encodeURIComponent(relay)}` : "";
+      const mkProxy = u => {
+        try {
+          const abs = new URL(u, finalUrl).toString();
+          if (!/^https?:\/\//i.test(abs)) return u;
+          return `/api/pc/proxy?url=${encodeURIComponent(abs)}${relayParam}`;
+        } catch { return u; }
+      };
+
+      res.status(upstream.status);
+      res.setHeader("Content-Type", ct);
+      res.setHeader("Cache-Control", "no-store");
+
+      if (ct.includes("text/html")) {
+        let html = await upstream.text();
+        const hook = `<base href="${finalUrl.replace(/"/g, "&quot;")}">
+<script>
+(() => {
+  const RELAY = ${JSON.stringify(relayParam)};
+  const BASE = ${JSON.stringify(finalUrl)};
+  const px = u => {
+    try {
+      const s = String(u || "");
+      if (!s || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:") || s.startsWith("#")) return s;
+      if (s.includes("/api/pc/proxy?url=")) return s;
+      const abs = new URL(s, BASE).toString();
+      if (!/^https?:\\/\\//i.test(abs)) return s;
+      return "/api/pc/proxy?url=" + encodeURIComponent(abs) + RELAY;
+    } catch { return u; }
+  };
+  const origFetch = window.fetch;
+  window.fetch = function(input, init) {
+    if (typeof input === "string") input = px(input);
+    else if (input && input.url) input = new Request(px(input.url), input);
+    return origFetch.call(this, input, init);
+  };
+  const origOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(m, u, ...rest) {
+    return origOpen.call(this, m, px(u), ...rest);
+  };
+  document.addEventListener("click", e => {
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    const h = a.getAttribute("href");
+    if (!h || h.startsWith("#") || h.startsWith("javascript:")) return;
+    e.preventDefault();
+    location.href = px(h);
+  }, true);
+})();
+</script>`;
+        html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
+        html = html.replace(/(src|href|action)=(["'])(https?:\/\/[^"']+|\/\/[^"']+)\2/gi, (m, attr, q, u) => `${attr}=${q}${mkProxy(u)}${q}`);
+        if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, m => m + "\n" + hook);
+        else html = hook + html;
+        return res.send(html);
+      }
+
+      if (ct.includes("text/css")) {
+        let css = await upstream.text();
+        css = css.replace(/url\((["']?)(https?:\/\/[^)"']+|\/\/[^)"']+)\1\)/gi, (m, q, u) => `url(${q}${mkProxy(u)}${q})`);
+        return res.send(css);
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return res.send(buf);
+    } catch (e) {
+      return res.status(502).send(`Proxy error: ${e?.message || "Failed to load site"}`);
+    }
+  });
+
   /* ---------- Silent Video Sound Tracks (Webify, Web Tok Sounds, Deezer) ---------- */
   app.post("/api/videos/:id/attach-sound", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
