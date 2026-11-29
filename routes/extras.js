@@ -39,6 +39,10 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     if (!ccols.includes("parent_id")) {
       await db.execute("ALTER TABLE comments ADD COLUMN parent_id TEXT");
     }
+    const scols = (await db.execute("PRAGMA table_info(tiktok_auto_schedules)")).rows.map(r => r[1]);
+    if (scols.length && !scols.includes("cached_videos")) {
+      await db.execute("ALTER TABLE tiktok_auto_schedules ADD COLUMN cached_videos TEXT NOT NULL DEFAULT '[]'");
+    }
     const vcols = (await db.execute("PRAGMA table_info(videos)")).rows.map(r => r[1]);
     if (!vcols.includes("description")) await db.execute("ALTER TABLE videos ADD COLUMN description TEXT");
     if (!vcols.includes("captions")) await db.execute("ALTER TABLE videos ADD COLUMN captions TEXT");
@@ -2769,6 +2773,35 @@ Status: ${status}
     } catch (e) { notes.push(`direct err: ${e.message}`); }
 
     try {
+      const r = await fetch(`https://urlebird.com/user/${encodeURIComponent(clean)}/`, {
+        headers: { "User-Agent": TT_UA, "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const html = await r.text();
+      const ids = new Set();
+      for (const m of html.matchAll(/\/video\/[^"']*?-(\d{15,22})\//g)) ids.add(m[1]);
+      for (const m of html.matchAll(/(\d{18,22})/g)) if (m[1].startsWith("7")) ids.add(m[1]);
+      if (ids.size) {
+        const out = [];
+        for (const vid of [...ids].slice(0, 8)) {
+          const url = `https://www.tiktok.com/@${clean}/video/${vid}`;
+          const res = (await fetchTikTokViaTiklydown(url)) || (await fetchTikTokViaTikwm(url, true)) || (await fetchTikTokViaTikwm(url, false));
+          if (res?.playUrl) {
+            out.push({
+              vid,
+              title: res.rawCaption.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+              description: res.rawCaption.slice(0, 300),
+              hashtags: [...new Set((res.rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+              playUrl: res.playUrl
+            });
+          }
+        }
+        if (out.length) return { videos: out, sourceInfo: "urlebird+resolve" };
+      }
+      notes.push(`urlebird: ${r.status} (${ids.size} ids)`);
+    } catch (e) { notes.push(`urlebird err: ${e.message}`); }
+
+    try {
       const r = await fetch(`https://www.tikwm.com/api/feed/search?keywords=${encodeURIComponent(clean)}&count=15`, {
         headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
         signal: AbortSignal.timeout(12000)
@@ -2801,9 +2834,14 @@ Status: ${status}
       await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "night_pause", msg);
       return { skippedNight: true };
     }
-    const { videos, sourceInfo } = await fetchTikTokProfileVideos(sch.tiktok_username);
+    let { videos, sourceInfo } = await fetchTikTokProfileVideos(sch.tiktok_username);
+    const cached = safeArr(sch.cached_videos);
+    if (!videos.length && cached.length) {
+      videos = cached;
+      sourceInfo = "browser cache";
+    }
     const posted = safeArr(sch.posted_urls);
-    const nextVid = videos.find(v => !posted.includes(v.vid));
+    const nextVid = videos.find(v => !posted.includes(v.vid)) || cached.find(v => !posted.includes(v.vid));
     if (!nextVid) {
       const msg = videos.length
         ? `All ${videos.length} recent videos from @${sch.tiktok_username} already posted`
@@ -2877,6 +2915,29 @@ Status: ${status}
     await ensure();
     await db.execute({ sql: "UPDATE tiktok_auto_schedules SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END WHERE id = ? AND user_id = ?", args: [String(req.params.id || ""), uid] });
     return { data: true, error: null };
+  }));
+
+  app.post("/api/tiktok-schedules/:id/seed", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const id = String(req.params.id || "");
+    const sch = (await run("SELECT id FROM tiktok_auto_schedules WHERE id = ? AND user_id = ?", [id, uid]))[0];
+    if (!sch) throw new HttpError(404, "Schedule not found");
+    const rawList = Array.isArray(req.body?.videos) ? req.body.videos : [];
+    const cleanList = rawList.slice(0, 40).map(v => ({
+      vid: String(v.vid || "").slice(0, 40),
+      title: String(v.title || "TikTok Video").slice(0, 100),
+      description: String(v.description || "").slice(0, 300),
+      hashtags: Array.isArray(v.hashtags) ? v.hashtags.slice(0, 5) : ["#tiktok", "#webtok"],
+      playUrl: String(v.playUrl || "").slice(0, 1000)
+    })).filter(v => v.vid && /^https?:\/\//i.test(v.playUrl));
+    if (cleanList.length) {
+      await db.execute({
+        sql: "UPDATE tiktok_auto_schedules SET cached_videos = ?, last_status = ? WHERE id = ? AND user_id = ?",
+        args: [JSON.stringify(cleanList), `Loaded ${cleanList.length} videos from @${req.body?.username || "creator"}`, id, uid]
+      });
+    }
+    return { data: { seeded: cleanList.length }, error: null };
   }));
 
   app.post("/api/tiktok-schedules/:id/run", wrap(async req => {
