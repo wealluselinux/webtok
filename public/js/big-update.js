@@ -8,11 +8,18 @@
   const st = document.createElement("style");
   st.id = "wt-big-update-css";
   st.textContent = `
-    #wt-bu-fab{position:fixed;right:16px;bottom:16px;z-index:8800;display:flex;align-items:center;gap:8px}
-    @media(max-width:800px){#wt-bu-fab{bottom:76px;right:12px}}
-    .wt-bu-pill{display:inline-flex;align-items:center;gap:7px;padding:10px 15px;border-radius:999px;border:1px solid var(--surface,#333);background:var(--card,#211f26);color:var(--text,#fff);font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px #0005;transition:transform .15s}
-    .wt-bu-pill:hover{transform:translateY(-2px)}
-    .wt-bu-pill.p{background:var(--primary,#d0bcff);color:var(--on-primary,#16121e);border-color:transparent}
+    #wt-bu-fab{position:fixed;right:16px;top:14px;z-index:8800;display:flex;align-items:center;gap:8px}
+    @media(max-width:800px){#wt-bu-fab{top:10px;right:10px}}
+    .wt-bu-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:var(--card,#211f26);color:var(--text,#fff);font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:transform .15s,background .15s}
+    .wt-bu-pill:hover{transform:translateY(-1px);background:var(--surface,#2b2930)}
+    .wt-gc-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,rgba(255,255,255,.55));padding:14px 16px 6px}
+    .wt-gc-row{display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;border:0;background:transparent;color:var(--text,#fff);font:inherit;text-align:left;width:100%;border-radius:14px;transition:background .15s}
+    .wt-gc-row:hover{background:rgba(255,255,255,.06)}
+    .wt-gc-ico{width:42px;height:42px;flex:none;display:grid;place-items:center;background:var(--primary,#d0bcff);color:var(--on-primary,#16121e);clip-path:var(--m3-cookie-7,circle(50%));border-radius:14px}
+    .wt-gc-meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+    .wt-gc-meta b{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .wt-gc-meta small{font-size:12px;color:var(--muted,rgba(255,255,255,.6));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .wt-gc-dot{width:8px;height:8px;border-radius:50%;background:var(--primary,#d0bcff);flex:none}
 
     #wtGlobalChatDlg,#wtQuestsDlg,#wtPlayCommDlg{border:0;border-radius:24px;padding:0;width:min(95vw,760px);max-height:90dvh;background:var(--card,#1e1c24);color:var(--text,#fff);margin:auto;box-shadow:0 24px 64px #0009;overflow:hidden;font-family:inherit}
     #wtGlobalChatDlg::backdrop,#wtQuestsDlg::backdrop,#wtPlayCommDlg::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(6px)}
@@ -46,6 +53,14 @@
     .bu-bar{height:10px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
     .bu-bar > i{display:block;height:100%;background:linear-gradient(90deg,var(--primary,#d0bcff),#34d399)}
     .bu-wp-bar{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:8700;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:var(--card,#211f26);border:1px solid rgba(255,255,255,.12);box-shadow:0 8px 24px #0005;font-size:12.5px}
+
+    #wtGlobalChatDlg .btn,#wtQuestsDlg .btn,#wtPlayCommDlg .btn,.bu-card .btn,.bu-wp-bar .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:999px;border:0;background:var(--surface,rgba(255,255,255,.1));color:var(--text,#fff);font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-decoration:none;transition:opacity .15s,transform .12s}
+    #wtGlobalChatDlg .btn:hover,#wtQuestsDlg .btn:hover,#wtPlayCommDlg .btn:hover,.bu-card .btn:hover,.bu-wp-bar .btn:hover{opacity:.9}
+    #wtGlobalChatDlg .btn.primary,#wtQuestsDlg .btn.primary,#wtPlayCommDlg .btn.primary,.bu-card .btn.primary,.bu-wp-bar .btn.primary{background:var(--primary,#d0bcff);color:var(--on-primary,#16121e)}
+    #wtGlobalChatDlg .btn.bad{background:var(--bad,#fb7185);color:var(--on-primary,#16121e)}
+    #wtGlobalChatDlg .btn.sm,#wtQuestsDlg .btn.sm,#wtPlayCommDlg .btn.sm,.bu-card .btn.sm,.bu-wp-bar .btn.sm{padding:6px 12px;font-size:12.5px}
+    #wtGlobalChatDlg .btn.icon,#wtQuestsDlg .btn.icon,#wtPlayCommDlg .btn.icon{width:32px;height:32px;padding:0}
+    #wtGlobalChatDlg .btn:disabled,#wtQuestsDlg .btn:disabled{opacity:.45;cursor:not-allowed}
   `;
   document.head.appendChild(st);
 
@@ -385,16 +400,49 @@
     }
   }
 
-  /* ---------- 3. Floating Launcher + Sidebar Link + /messages Banner ---------- */
+  /* ---------- 3. Top Streak Pill + Sidebar Link + /messages Announcements/Assistant Entry ---------- */
+  function injectMessagesRoom() {
+    if (page !== "messages" || document.getElementById("wtMsgGlobalRow")) return;
+    // Find the thread list container where ANNOUNCEMENTS / ASSISTANT live
+    const headings = [...document.querySelectorAll("div, span, h3, h4, p")].filter(el => {
+      const t = (el.textContent || "").trim().toUpperCase();
+      return el.children.length === 0 && (t === "ANNOUNCEMENTS" || t === "ASSISTANT" || t === "GROUP CHATS");
+    });
+    const anchorHead = headings.find(h => h.textContent.trim().toUpperCase() === "GROUP CHATS")
+      || headings.find(h => h.textContent.trim().toUpperCase() === "ASSISTANT")
+      || headings[0];
+    const listContainer = anchorHead?.parentElement
+      || document.querySelector(".threads, #threads, .msg-side, .conv-list, #conv-list, .dm-list, #dm-list");
+    if (!listContainer) return;
+
+    const wrap = document.createElement("div");
+    wrap.id = "wtMsgGlobalRow";
+    wrap.innerHTML = `
+      <div class="wt-gc-sec">GLOBAL</div>
+      <button type="button" class="wt-gc-row" id="wtMsgGlobalBtn">
+        <div class="wt-gc-ico"><span class="ms fill" style="font-size:20px">public</span></div>
+        <div class="wt-gc-meta">
+          <b>Global Chat Room</b>
+          <small>Everyone · #general, voice &amp; parties</small>
+        </div>
+        <span class="wt-gc-dot"></span>
+      </button>`;
+    wrap.querySelector("#wtMsgGlobalBtn").onclick = () => openGlobalChat();
+
+    const groupHead = headings.find(h => h.textContent.trim().toUpperCase() === "GROUP CHATS");
+    if (groupHead && groupHead.parentElement === listContainer) {
+      listContainer.insertBefore(wrap, groupHead);
+    } else {
+      listContainer.insertBefore(wrap, listContainer.firstChild);
+    }
+  }
+
   function injectLaunchers() {
     if (!document.getElementById("wt-bu-fab")) {
       const fab = document.createElement("div");
       fab.id = "wt-bu-fab";
-      fab.innerHTML = `
-        <button type="button" class="wt-bu-pill" id="wtStreakBtn"><span id="wtStreakBadge">🔥 Quests</span></button>
-        <button type="button" class="wt-bu-pill p" id="wtGlobalChatBtn"><span class="ms fill" style="font-size:18px">public</span>Chat Room</button>`;
+      fab.innerHTML = `<button type="button" class="wt-bu-pill" id="wtStreakBtn"><span id="wtStreakBadge">🔥 Quests</span></button>`;
       document.body.appendChild(fab);
-      fab.querySelector("#wtGlobalChatBtn").onclick = () => openGlobalChat();
       fab.querySelector("#wtStreakBtn").onclick = () => openQuestsModal();
     }
 
@@ -411,22 +459,15 @@
       else sbNav.appendChild(btn);
     }
 
-    if (page === "messages") {
-      const side = document.querySelector(".msg-side, aside, .threads, #threads") || document.body;
-      if (side && !document.getElementById("wtMsgGlobalBtn")) {
-        const b = document.createElement("button");
-        b.id = "wtMsgGlobalBtn";
-        b.type = "button";
-        b.className = "btn primary sm";
-        b.style.cssText = "margin:10px 12px;width:calc(100% - 24px);justify-content:center";
-        b.innerHTML = `<span class="ms fill" style="font-size:18px">public</span>Open Global Chat Room (Everyone)`;
-        b.onclick = () => openGlobalChat();
-        side.insertBefore(b, side.firstChild);
-      }
-    }
+    injectMessagesRoom();
   }
   injectLaunchers();
   setTimeout(injectLaunchers, 400);
+  setTimeout(injectMessagesRoom, 1200);
+  if (page === "messages") {
+    const mo = new MutationObserver(() => injectMessagesRoom());
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
   api("/api/quests/me").then(q => {
     const badge = document.getElementById("wtStreakBadge");
     if (badge && q?.streak) badge.textContent = `🔥 ${q.streak}d · ${q.xp} XP`;
