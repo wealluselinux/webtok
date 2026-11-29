@@ -1,10 +1,12 @@
 /* Sidebar More-menu links (role-gated Admin panel + Tok Coins Shop), Admin Tok Coins grant UI, Profile Balance Chip, Capri/Turkey/Profile Frames renderer & Big Update loader */
 (function () {
-  if (!document.querySelector('script[src="/js/big-update.js"]')) {
-    const s = document.createElement("script");
-    s.src = "/js/big-update.js";
-    document.head.appendChild(s);
-  }
+  ["/js/big-update.js", "/js/e2ee-auto-sound.js"].forEach(srcPath => {
+    if (!document.querySelector(`script[src="${srcPath}"]`)) {
+      const s = document.createElement("script");
+      s.src = srcPath;
+      document.head.appendChild(s);
+    }
+  });
   if (window.wtShopDecoInit) return;
   window.wtShopDecoInit = true;
 
