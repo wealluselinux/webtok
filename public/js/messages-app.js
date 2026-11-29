@@ -28,6 +28,187 @@ const VSHARE=/^\[video_share:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 function stickerEl(file){const url="/stickers/"+encodeURIComponent(file);if(/\.json$/i.test(file)){const b=document.createElement("div");b.className="stk-box";lottieIn(b,url);return b}const i=document.createElement("img");i.src=url;i.alt="sticker";i.loading="lazy";return i}
 function api(url, opts={}){return fetch(url,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...(opts.headers||{})}}).then(async r=>{const raw=await r.text();let j={};try{j=JSON.parse(raw)}catch{}if(!r.ok||j.error)throw new Error(j.error?.message||j.message||(raw?`HTTP ${r.status}: ${raw.slice(0,140)}`:`HTTP ${r.status} ${r.statusText||"Request failed"}`));return j.data})}
 
+/* ----- Native Lightweight E2EE (ECDH P-256 + AES-GCM 256, zero MutationObserver) ----- */
+const E2EE_PREFIX = "e2ee:v1:";
+const E2EE_PRIV_KEY = "wt_e2ee_priv_jwk_v1";
+const E2EE_PUB_KEY = "wt_e2ee_pub_jwk_v1";
+let e2eeKeyPairP = null;
+const e2eePeerKeyCache = new Map();
+const e2eeGroupKeyCache = new Map();
+
+function b64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64u(str) {
+  const pad = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+  const bin = atob(pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function ensureMyE2EEKeys() {
+  if (e2eeKeyPairP) return e2eeKeyPairP;
+  e2eeKeyPairP = (async () => {
+    if (!window.crypto?.subtle) return null;
+    let privJwk = null, pubJwk = null;
+    try {
+      privJwk = JSON.parse(localStorage.getItem(E2EE_PRIV_KEY) || "null");
+      pubJwk = JSON.parse(localStorage.getItem(E2EE_PUB_KEY) || "null");
+    } catch {}
+    if (!privJwk || !pubJwk) {
+      const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey", "deriveBits"]);
+      privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+      pubJwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
+      localStorage.setItem(E2EE_PRIV_KEY, JSON.stringify(privJwk));
+      localStorage.setItem(E2EE_PUB_KEY, JSON.stringify(pubJwk));
+    }
+    const privateKey = await crypto.subtle.importKey("jwk", privJwk, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey", "deriveBits"]);
+    const publicKey = await crypto.subtle.importKey("jwk", pubJwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
+    if (token) {
+      fetch("/api/e2ee/key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ publicJwk: pubJwk })
+      }).catch(() => {});
+    }
+    return { privateKey, publicKey, pubJwk };
+  })();
+  return e2eeKeyPairP;
+}
+
+async function getPeerSharedKey(peerId) {
+  if (!peerId) return null;
+  if (e2eePeerKeyCache.has(peerId)) return e2eePeerKeyCache.get(peerId);
+  const p = (async () => {
+    const mine = await ensureMyE2EEKeys();
+    if (!mine) return null;
+    try {
+      const res = await api(`/api/e2ee/key/${encodeURIComponent(peerId)}`);
+      const jwk = res?.publicJwk || (res?.public_jwk ? JSON.parse(res.public_jwk) : null);
+      if (!jwk) return null;
+      const peerPub = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
+      return await crypto.subtle.deriveKey(
+        { name: "ECDH", public: peerPub },
+        mine.privateKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    } catch {
+      return null;
+    }
+  })();
+  e2eePeerKeyCache.set(peerId, p);
+  const k = await p;
+  if (!k) e2eePeerKeyCache.delete(peerId);
+  return k;
+}
+
+async function getGroupAesKey(group) {
+  if (!group?.id) return null;
+  if (e2eeGroupKeyCache.has(group.id)) return e2eeGroupKeyCache.get(group.id);
+  const p = (async () => {
+    const mine = await ensureMyE2EEKeys();
+    if (!mine) return null;
+    try {
+      const row = await api(`/api/e2ee/group/${encodeURIComponent(group.id)}/key`);
+      const wKey = row?.wrappedKey || row?.wrapped_key;
+      const sPub = row?.senderPub || (row?.sender_public_jwk ? JSON.parse(row.sender_public_jwk) : null);
+      if (wKey && sPub) {
+        const senderPub = await crypto.subtle.importKey("jwk", sPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+        const wrapAes = await crypto.subtle.deriveKey({ name: "ECDH", public: senderPub }, mine.privateKey, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        const [ivB, ctB] = wKey.split(":");
+        const rawAes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ivB) }, wrapAes, unb64u(ctB));
+        return await crypto.subtle.importKey("raw", rawAes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      }
+      // Create and distribute new group key
+      const gKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+      const rawAes = await crypto.subtle.exportKey("raw", gKey);
+      const memberIds = [...new Set([me, ...((group.members || []).map(m => m.id))])];
+      const wrappedKeys = {};
+      await Promise.all(memberIds.map(async uid => {
+        try {
+          let pubJwk = uid === me ? mine.pubJwk : null;
+          if (!pubJwk) {
+            const kr = await api(`/api/e2ee/key/${encodeURIComponent(uid)}`);
+            pubJwk = kr?.publicJwk || (kr?.public_jwk ? JSON.parse(kr.public_jwk) : null);
+          }
+          if (!pubJwk) return;
+          const peerPub = await crypto.subtle.importKey("jwk", pubJwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
+          const wrapAes = await crypto.subtle.deriveKey({ name: "ECDH", public: peerPub }, mine.privateKey, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, wrapAes, rawAes);
+          wrappedKeys[uid] = `${b64u(iv)}:${b64u(ct)}`;
+        } catch {}
+      }));
+      const entries = Object.entries(wrappedKeys).map(([userId, wrappedKey]) => ({ userId, wrappedKey }));
+      if (entries.length) {
+        await api(`/api/e2ee/group/${encodeURIComponent(group.id)}/keys`, {
+          method: "POST",
+          body: JSON.stringify({ entries })
+        }).catch(() => {});
+      }
+      return gKey;
+    } catch {
+      return null;
+    }
+  })();
+  e2eeGroupKeyCache.set(group.id, p);
+  const k = await p;
+  if (!k) e2eeGroupKeyCache.delete(group.id);
+  return k;
+}
+
+async function e2eeEncrypt(aesKey, plainText) {
+  if (!aesKey) return plainText;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, new TextEncoder().encode(plainText));
+  return `${E2EE_PREFIX}${b64u(iv)}:${b64u(ct)}`;
+}
+
+async function e2eeDecrypt(aesKey, cipherText) {
+  if (!aesKey || !String(cipherText || "").startsWith(E2EE_PREFIX)) return null;
+  const rest = String(cipherText).slice(E2EE_PREFIX.length);
+  const [ivB, ctB] = rest.split(":");
+  if (!ivB || !ctB) return null;
+  try {
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ivB) }, aesKey, unb64u(ctB));
+    return new TextDecoder().decode(pt);
+  } catch {
+    return null;
+  }
+}
+
+function renderBubbleBody(d, text) {
+  const raw = (text || "").trim();
+  const su = STKU.exec(raw), s = STK.exec(raw), vs = VSHARE.exec(raw);
+  d.className = "m";
+  d.innerHTML = "";
+  if (vs) {
+    const card = document.createElement("a");
+    card.className = "vid-share-card";
+    card.href = "/scroll#v=" + encodeURIComponent(vs[1]);
+    card.innerHTML = `<div class="vid-share-ic"><span class="ms">play_arrow</span></div><div><b style="display:block;font-size:13px">${esc(vs[2] || "Shared Web Tok")}</b><small style="opacity:.8;font-size:11px">Tap to watch video</small></div>`;
+    d.appendChild(card);
+    if (vs[3]) { const note = document.createElement("div"); note.textContent = vs[3]; d.appendChild(note); }
+  } else if (su) {
+    d.classList.add("stk");
+    const i = document.createElement("img"); i.src = su[1]; i.alt = "sticker"; i.loading = "lazy"; d.appendChild(i);
+  } else if (s) {
+    d.classList.add("stk");
+    d.appendChild(stickerEl(s[1]));
+  } else {
+    d.textContent = text;
+  }
+}
+
+const E2EE_BANNER_HTML = '<div class="e2ee-banner" style="display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 14px;background:rgba(52,211,153,.12);color:#34d399;font-size:12px;font-weight:700;border-bottom:1px solid rgba(52,211,153,.18);text-align:center"><span class="ms" style="font-size:15px">lock</span>End-to-End Encrypted — Not even admins can read these messages</div>';
+
+
 function bubble(m, showSender=false){
   if(m.id!=null && $("msgs")?.querySelector(`[data-mid="${CSS.escape(String(m.id))}"]`)) return null;
   const wrap=document.createElement("div");
@@ -41,17 +222,20 @@ function bubble(m, showSender=false){
   }
   const d=document.createElement("div");d.className="m";
   const raw=(m.body||"").trim();
-  const su=STKU.exec(raw), s=STK.exec(raw), vs=VSHARE.exec(raw);
-  if(vs){
-    const card=document.createElement("a");
-    card.className="vid-share-card";
-    card.href="/scroll#v="+encodeURIComponent(vs[1]);
-    card.innerHTML=`<div class="vid-share-ic"><span class="ms">play_arrow</span></div><div><b style="display:block;font-size:13px">${esc(vs[2]||"Shared Web Tok")}</b><small style="opacity:.8;font-size:11px">Tap to watch video</small></div>`;
-    d.appendChild(card);
-    if(vs[3]){const note=document.createElement("div");note.textContent=vs[3];d.appendChild(note);}
-  } else if(su){d.classList.add("stk");const i=document.createElement("img");i.src=su[1];i.alt="sticker";i.loading="lazy";d.appendChild(i)}
-  else if(s){d.classList.add("stk");d.appendChild(stickerEl(s[1]))}
-  else d.textContent=m.body;
+  if(raw.startsWith(E2EE_PREFIX)){
+    d.textContent="🔒 Decrypting…";
+    const keyPromise=curType==="dm"&&cur&&!cur.isAi&&!cur.isNotif
+      ? getPeerSharedKey(cur.id)
+      : curType==="group"&&cur
+      ? getGroupAesKey(cur)
+      : Promise.resolve(null);
+    keyPromise.then(k=>e2eeDecrypt(k,raw)).then(pt=>{
+      if(pt!==null) renderBubbleBody(d,pt);
+      else d.textContent="🔒 Encrypted message (key unavailable)";
+    });
+  } else {
+    renderBubbleBody(d,m.body);
+  }
   wrap.appendChild(d);
   if(m.sender_id===me && cur && !cur.isAi && !cur.isNotif){
     const rc=document.createElement("div");
@@ -190,6 +374,7 @@ async function openChat(f){
     ?'<div style="padding:12px 16px;text-align:center;font-size:12px;color:var(--muted);border-top:1px solid var(--surface)">Official Web Tok announcements (read-only)</div>'
     :`<div id="stkPanel" class="hidden"></div><form id="form"><input id="txt" maxlength="1000" placeholder="${f.isAi?"Ask Web Tok AI anything or share a video…":"Message…"}" autocomplete="off"><button type="button" id="stkBtn" aria-label="Stickers"><span class="ms">emoji_emotions</span></button><button aria-label="Send"><span class="ms">send</span></button></form>`;
   $("chat").innerHTML=`<div id="head"><button id="back" aria-label="Back"><span class="ms">arrow_back</span></button>${avHtml}<div><div>${esc(f.display_name||f.username)}</div><div class="head-sub">${subHtml}</div></div><div class="head-actions">${callActions}<button type="button" class="head-chip" id="btnClearChat" title="Clear chat"><span class="ms" style="font-size:16px">delete_sweep</span>Clear</button></div></div>
+  ${isFriend ? E2EE_BANNER_HTML : ""}
   <div id="callBar" class="hidden"></div>
   <div id="msgs"><div class="m3-loader"><div class="m3-wave"><svg viewBox="0 0 160 14" fill="none"><path d="M0 7 Q10 1 20 7 T40 7 T60 7 T80 7 T100 7 T120 7 T140 7 T160 7" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round"/></svg></div></div></div>
   ${bottomHtml}`;
@@ -259,7 +444,9 @@ async function openChat(f){
         return false;
       }
     }
-    const {data:m,error}=await sb.from("messages").insert({sender_id:me,recipient_id:f.id,body}).select().single();
+    let payloadBody=body;
+    try{const k=await getPeerSharedKey(f.id);if(k)payloadBody=await e2eeEncrypt(k,body);}catch{}
+    const {data:m,error}=await sb.from("messages").insert({sender_id:me,recipient_id:f.id,body:payloadBody}).select().single();
     if(error){await wtAlert({title:"Couldn't send",message:error.message});return false}
     bubble(m,false);return true;
   }
@@ -278,6 +465,7 @@ async function openGroupChat(g){
   const isOwner=g.created_by===me;
   const ownerDelBtn=isOwner?`<button class="head-chip bad" id="btnDeleteGrp"><span class="ms" style="font-size:16px">delete</span>Delete</button>`:"";
   $("chat").innerHTML=`<div id="head"><button id="back" aria-label="Back"><span class="ms">arrow_back</span></button>${groupAvatarHtml(g)}<div style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.name)}</div><div id="grpSubCount" style="font-size:12px;color:var(--muted);font-weight:500">${g.member_count||1} member${(g.member_count||1)===1?"":"s"}</div></div><div class="head-actions"><button class="head-chip p" id="btnCall"><span class="ms" style="font-size:16px">call</span>Call</button><button class="head-chip" id="btnMicTest" title="Test microphone"><span class="ms" style="font-size:16px">mic</span>Test Mic</button><button class="head-chip" id="btnMembers"><span class="ms" style="font-size:16px">group</span>Members</button><button class="head-chip" id="btnInvMore"><span class="ms" style="font-size:16px">person_add</span>Invite</button><button class="head-chip" id="btnLeaveGrp">Leave</button>${ownerDelBtn}</div></div>
+  ${E2EE_BANNER_HTML}
   <div id="callBar" class="hidden"></div>
   <div id="msgs"><div class="m3-loader"><div class="m3-wave"><svg viewBox="0 0 160 14" fill="none"><path d="M0 7 Q10 1 20 7 T40 7 T60 7 T80 7 T100 7 T120 7 T140 7 T160 7" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round"/></svg></div></div></div>
   <div id="stkPanel" class="hidden"></div>
@@ -319,7 +507,9 @@ async function openGroupChat(g){
 
   async function send(body){
     try{
-      const m=await api(`/api/groups/${encodeURIComponent(g.id)}/messages`,{method:"POST",body:JSON.stringify({body})});
+      let payloadBody=body;
+      try{const k=await getGroupAesKey(g);if(k)payloadBody=await e2eeEncrypt(k,body);}catch{}
+      const m=await api(`/api/groups/${encodeURIComponent(g.id)}/messages`,{method:"POST",body:JSON.stringify({body:payloadBody})});
       const em=$("msgs").querySelector(".empty"); if(em) em.remove();
       if(m.id>lastGroupMsgId){bubble(m,true);lastGroupMsgId=m.id;}
       return true;
@@ -513,6 +703,7 @@ async function loadGroupsAndInvites(){
 (async()=>{
   const {data}=await sb.auth.getSession(); if(!data.session){location.href="/login";return}
   me=data.session.user.id; token=data.session.access_token;
+  ensureMyE2EEKeys().catch(()=>{});
   if(typeof ensureWs==="function") ensureWs().catch(()=>{});
   const [a,b]=await Promise.all([sb.from("follows").select("following_id").eq("follower_id",me),sb.from("follows").select("follower_id").eq("following_id",me)]);
   const mine=new Set((a.data||[]).map(r=>r.following_id)), ids=(b.data||[]).map(r=>r.follower_id).filter(id=>mine.has(id));

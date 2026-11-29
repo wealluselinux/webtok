@@ -244,6 +244,49 @@ async function loadApps() {
   });
 }
 
+
+/* ----- tiktok auto-uploader logs (admin + owner) ----- */
+async function loadTikTokLogs() {
+  const box = $("ttLogs");
+  if (!box) return;
+  box.replaceChildren(h("div", { class: "msg", text: "Loading auto-uploader logs…" }));
+  const r = await api("/api/admin/tiktok-logs");
+  box.replaceChildren();
+  if (r.error) { box.append(h("div", { class: "msg", text: r.error.message })); return; }
+  const { logs = [], schedules = [] } = r.data || {};
+  box.append(h("div", { class: "line", style: "margin-bottom:8px" },
+    h("h2", { text: `TikTok Auto-Uploader (${schedules.length} schedules)` }),
+    h("button", { class: "btn", text: "Refresh", onclick: loadTikTokLogs })
+  ));
+  if (!schedules.length) {
+    box.append(h("div", { class: "msg", text: "No active TikTok auto-upload schedules." }));
+  } else {
+    schedules.forEach(s => box.append(h("div", { class: "card line" },
+      h("div", {},
+        h("div", { class: "name", text: `@${s.tiktok_username} · Every ${s.interval_minutes}m (${s.enabled ? "Active" : "Paused"})` }),
+        h("div", { class: "sub", text: `Owner: @${s.owner_username || "user"} · ${s.last_status || "Waiting"}` })
+      ),
+      h("div", { class: "sub", text: s.last_run_at ? "Last run " + when(s.last_run_at) : "Not run yet" })
+    )));
+  }
+  box.append(h("h2", { text: "Recent Auto-Uploader Runs", style: "margin:16px 0 8px" }));
+  if (!logs.length) {
+    box.append(h("div", { class: "msg", text: "No auto-uploader runs logged yet." }));
+  } else {
+    logs.forEach(l => box.append(h("div", { class: "card" },
+      h("div", { class: "line" },
+        h("div", {},
+          h("span", { class: "badge " + (l.status === "posted" ? "ok" : l.status === "night_pause" ? "" : "bad"), text: l.status }),
+          h("span", { class: "name", style: "margin-left:8px", text: `@${l.tiktok_username}` }),
+          h("span", { class: "sub", text: `  (owner: @${l.owner_username || "user"})` })
+        ),
+        h("div", { class: "sub", text: when(l.created_at) })
+      ),
+      h("div", { class: "sub", style: "margin-top:4px", text: l.details || "" })
+    )));
+  }
+}
+
 /* ----- log (owner only) ----- */
 async function loadLog() {
   const box = $("log"); box.replaceChildren();
@@ -253,12 +296,24 @@ async function loadLog() {
   r.data.forEach(l => box.append(h("div", { class: "card" }, h("div", { class: "name", text: l.action.replace(/_/g, " ") }), h("div", { class: "sub", text: `${l.detail || ""}  ·  by @${l.admin || "?"}  ·  ${when(l.created_at)}` }))));
 }
 
+(() => {
+  const tabsBar = document.querySelector(".tabs");
+  const appEl = $("app");
+  if (tabsBar && appEl && !$("ttLogs")) {
+    const btn = h("button", { class: "tab", "data-tab": "ttLogs", text: "TikTok Logs" });
+    const logTab = $("logTab");
+    if (logTab && logTab.parentNode === tabsBar) tabsBar.insertBefore(btn, logTab);
+    else tabsBar.append(btn);
+    appEl.append(h("div", { id: "ttLogs", class: "hidden" }));
+  }
+})();
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
-  ["users", "content", "support", "apps", "log"].forEach(t => $(t).classList.toggle("hidden", t !== b.dataset.tab));
+  ["users", "content", "support", "apps", "ttLogs", "log"].forEach(t => { const el = $(t); if (el) el.classList.toggle("hidden", t !== b.dataset.tab); });
   if (b.dataset.tab === "content") loadContent();
   if (b.dataset.tab === "support") loadSupport();
   if (b.dataset.tab === "apps") loadApps();
+  if (b.dataset.tab === "ttLogs") loadTikTokLogs();
   if (b.dataset.tab === "log") loadLog();
 });
 let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUsers, 300); };

@@ -106,48 +106,7 @@
       }
     };
 
-    const logCard = document.createElement("div");
-    logCard.className = "card";
-    logCard.style.cssText = "margin:16px 0;padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px";
-    logCard.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-        <b style="font-size:17px;display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:var(--primary)">schedule_send</span>TikTok Auto-Uploader Logs &amp; Schedules</b>
-        <button type="button" class="btn sm" id="admTtLogRef">Refresh</button>
-      </div>
-      <div id="admTtLogsBox" style="font-size:13px;display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto">Loading auto-uploader logs…</div>`;
-    app.insertBefore(logCard, card.nextSibling);
 
-    async function loadAdmTtLogs() {
-      const box = logCard.querySelector("#admTtLogsBox");
-      try {
-        const client = window.sb || (window.supabase?.createClient ? window.supabase.createClient() : null);
-        const tok = client ? (await client.auth.getSession())?.data?.session?.access_token : null;
-        if (!tok) { box.textContent = "Sign in as admin to view logs."; return; }
-        const r = await fetch("/api/admin/tiktok-logs", { headers: { Authorization: "Bearer " + tok } });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || j.error) throw new Error(j.error?.message || "Failed to load logs");
-        const { logs = [], schedules = [] } = j.data || {};
-        const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-        const schHtml = schedules.length
-          ? `<div><b>Schedules (${schedules.length}):</b> ${schedules.map(s => `@${esc(s.tiktok_username)} by @${esc(s.owner_username || "user")} (${s.interval_minutes}m · ${s.enabled ? "Active" : "Paused"})`).join(" · ")}</div>`
-          : `<div>No active auto-upload schedules.</div>`;
-        const logHtml = logs.length ? logs.map(l => {
-          const color = l.status === "posted" ? "var(--ok, #34d399)" : l.status === "night_pause" ? "#fbbf24" : "var(--bad, #fb7185)";
-          return `<div style="padding:8px 12px;border-radius:12px;background:var(--surface)">
-            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <span><b style="color:${color}">[${esc(l.status)}]</b> <b>@${esc(l.tiktok_username)}</b> (owner: @${esc(l.owner_username || "user")})</span>
-              <span style="opacity:.65;font-size:11.5px">${esc(String(l.created_at || "").replace("T", " ").slice(0, 19))} UTC</span>
-            </div>
-            <div style="font-size:12px;opacity:.85;margin-top:2px">${esc(l.details || "")}</div>
-          </div>`;
-        }).join("") : `<div style="opacity:.7">No auto-uploader runs logged yet.</div>`;
-        box.innerHTML = schHtml + logHtml;
-      } catch (e) {
-        box.textContent = e.message;
-      }
-    }
-    logCard.querySelector("#admTtLogRef").onclick = loadAdmTtLogs;
-    setTimeout(loadAdmTtLogs, 350);
   }
 
   // 3. Top-right Tok Coins balance chip on /profile

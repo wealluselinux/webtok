@@ -103,6 +103,121 @@ function soundSelectHtml(selectedId) {
   return `<option value="">Original video audio (no added sound)</option>${opts ? `<optgroup label="Uploaded Sounds">${opts}</optgroup>` : ""}`;
 }
 
+
+function checkVideoHasAudio(url) {
+  return new Promise(resolve => {
+    const v = document.createElement("video");
+    v.muted = false; v.volume = 0; v.preload = "auto"; v.src = url;
+    let settled = false;
+    const finish = has => { if (settled) return; settled = true; try { v.pause(); v.src = ""; } catch {} resolve(has); };
+    v.onloadeddata = () => {
+      try {
+        if (typeof v.mozHasAudio === "boolean") return finish(v.mozHasAudio);
+        if (v.audioTracks && typeof v.audioTracks.length === "number") return finish(v.audioTracks.length > 0);
+        v.play().then(() => {
+          setTimeout(() => {
+            if (typeof v.webkitAudioDecodedByteCount === "number") finish(v.webkitAudioDecodedByteCount > 0);
+            else finish(true);
+          }, 350);
+        }).catch(() => finish(true));
+      } catch { finish(true); }
+    };
+    v.onerror = () => finish(true);
+    setTimeout(() => finish(true), 2200);
+  });
+}
+
+function openUploadSoundPicker(videoTitle, onPick) {
+  let activeTab = "webify", query = "";
+  let prevAudio = null;
+  const bg = document.createElement("div");
+  bg.className = "up-sp-bg";
+  bg.innerHTML = `
+    <div class="up-sp-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <b style="font-size:16px">Add Sound to "${escapeHtml(videoTitle || "Video")}"</b>
+        <button type="button" class="btn icon" id="upSpClose">✕</button>
+      </div>
+      <div class="up-sp-tabs">
+        <button type="button" class="up-or on" data-t="webify">Webify</button>
+        <button type="button" class="up-or" data-t="webtok">Web Tok Sounds</button>
+        <button type="button" class="up-or" data-t="deezer">Deezer / Music</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="upSpQ" placeholder="Search songs, artists, or sounds…" style="flex:1;background:var(--bg);border:0;border-radius:999px;padding:9px 14px;color:var(--text);font:inherit;outline:0">
+        <button type="button" class="btn primary" id="upSpSearch">Search</button>
+      </div>
+      <div class="up-sp-list" id="upSpList">Loading sounds…</div>
+    </div>`;
+  document.body.appendChild(bg);
+  const close = () => { if (prevAudio) { prevAudio.pause(); prevAudio.src = ""; } bg.remove(); };
+  bg.querySelector("#upSpClose").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+
+  async function loadTab() {
+    const list = bg.querySelector("#upSpList");
+    list.innerHTML = '<div style="padding:12px;color:var(--muted)">Loading…</div>';
+    try {
+      let items = [];
+      if (activeTab === "webtok") {
+        const r = await fetch("/api/sounds");
+        const j = await r.json().catch(() => ({}));
+        items = (Array.isArray(j?.data) ? j.data : []).map(s => ({
+          id: s.id, title: s.title, artist: s.artist || ("@" + (s.username || "user")),
+          audio_url: s.audio_url, source: "webtok", cover_url: null
+        }));
+        if (query) {
+          const ql = query.toLowerCase();
+          items = items.filter(x => (x.title + " " + x.artist).toLowerCase().includes(ql));
+        }
+      } else {
+        const q = query || (activeTab === "deezer" ? "top hits" : "trending");
+        const r = await fetch(`/api/webify/discover?q=${encodeURIComponent(q)}`);
+        const j = await r.json().catch(() => ({}));
+        const all = Array.isArray(j?.data) ? j.data : [];
+        items = (activeTab === "deezer" ? all.filter(x => x.source === "deezer" || x.preview_url) : all)
+          .filter(x => x.preview_url || x.audio_url)
+          .map(x => ({
+            id: "", title: x.title || "Track", artist: x.artist || "Artist",
+            audio_url: x.preview_url || x.audio_url, source: activeTab === "deezer" ? "deezer" : "webify",
+            cover_url: x.cover_url || null
+          }));
+      }
+      if (!items.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted)">No playable sounds found. Try another search.</div>'; return; }
+      list.innerHTML = "";
+      items.slice(0, 30).forEach(it => {
+        const row = document.createElement("div");
+        row.className = "up-sp-item";
+        row.innerHTML = `
+          <div style="min-width:0;flex:1">
+            <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(it.title)}</div>
+            <div style="font-size:12px;color:var(--muted)">${escapeHtml(it.artist)} · ${escapeHtml(it.source)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button type="button" class="btn sm" data-p>Preview</button>
+            <button type="button" class="btn sm primary" data-u>Use</button>
+          </div>`;
+        row.querySelector("[data-p]").onclick = () => {
+          if (prevAudio) prevAudio.pause();
+          prevAudio = new Audio(it.audio_url);
+          prevAudio.play().catch(() => {});
+        };
+        row.querySelector("[data-u]").onclick = () => { close(); onPick(it); };
+        list.appendChild(row);
+      });
+    } catch (e) { list.innerHTML = `<div style="padding:12px;color:var(--bad)">${escapeHtml(e.message)}</div>`; }
+  }
+
+  bg.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
+    activeTab = b.dataset.t;
+    bg.querySelectorAll("[data-t]").forEach(x => x.classList.toggle("on", x === b));
+    loadTab();
+  });
+  bg.querySelector("#upSpSearch").onclick = () => { query = bg.querySelector("#upSpQ").value.trim(); loadTab(); };
+  bg.querySelector("#upSpQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); query = e.target.value.trim(); loadTab(); } };
+  loadTab();
+}
+
 function captureVideoFrame(url) {
   return new Promise(resolve => {
     const v = document.createElement("video");
@@ -198,6 +313,15 @@ function initFullUploadUI(targetEl) {
     .up-snd-link{font-size:12px;font-weight:700;color:var(--primary);text-decoration:none;white-space:nowrap}
     .up-snd-link:hover{text-decoration:underline}
     .up-tt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);padding:12px 16px;border-radius:var(--r-xl)}
+    .up-auto-box{background:var(--card);padding:16px 18px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:10px}
+    .up-auto-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .up-auto-item{background:var(--surface);padding:10px 14px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+    .up-silent-alert{background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.35);color:var(--text);padding:10px 12px;border-radius:14px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    .up-sp-bg{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px}
+    .up-sp-card{background:var(--card);color:var(--text);width:min(540px,96vw);max-height:86vh;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+    .up-sp-tabs{display:flex;gap:6px;flex-wrap:wrap}
+    .up-sp-list{overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:52vh}
+    .up-sp-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);font-size:13px}
   `;
   document.head.appendChild(style);
   if (isPage) host.classList.add("up-page-card");
@@ -225,6 +349,25 @@ function initFullUploadUI(targetEl) {
       <div class="up-tt-row">
         <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok video link to auto-import video, bio & #hashtags…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
         <button type="button" class="btn primary" id="upTiktokBtn">Import TikTok</button>
+      </div>
+      <div class="up-auto-box" id="upAutoTtBox">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <b style="font-size:15px;display:flex;align-items:center;gap:6px"><span class="ms" style="font-size:18px;color:var(--primary)">schedule_send</span>Scheduled TikTok Auto-Uploader</b>
+          <span style="font-size:12px;color:var(--muted)">Min 5 min · Auto-pauses at night (10 PM–7 AM)</span>
+        </div>
+        <div class="up-auto-row">
+          <input type="text" id="upAutoUser" placeholder="TikTok @username (e.g. @creator)" style="flex:1;min-width:180px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+          <select id="upAutoInt" style="background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+            <option value="5">Every 5 min (Max)</option>
+            <option value="10" selected>Every 10 min</option>
+            <option value="15">Every 15 min</option>
+            <option value="30">Every 30 min</option>
+            <option value="60">Every 60 min</option>
+          </select>
+          <button type="button" class="btn primary" id="upAutoAdd">Start Auto-Uploader</button>
+        </div>
+        <div class="hint" id="upAutoHint" style="margin:0"></div>
+        <div id="upAutoList" style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
       <div class="up-bar-wrap hidden" id="upBarWrap">
         <div class="up-bar-head">
@@ -257,6 +400,7 @@ function initFullUploadUI(targetEl) {
         else if (Math.abs(probe.videoWidth - probe.videoHeight) <= probe.videoWidth * 0.15) item.orientation = "square";
         renderUpQueue();
       };
+      checkVideoHasAudio(item.url).then(has => { if (!has) { item.isSilent = true; renderUpQueue(); } });
       upQueue.push(item);
       const newIdx = upQueue.length - 1;
       if (isAutoTagsOn()) setTimeout(() => generateTagsForItem(item, newIdx, false), 50);
@@ -333,6 +477,84 @@ function initFullUploadUI(targetEl) {
   $("upTiktokBtn").onclick = importTiktok;
   $("upTiktokUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); importTiktok(); } };
   $("upSubmit").onclick = submitBatchUpload;
+
+  async function loadAutoSchedules() {
+    const listEl = $("upAutoList"), hint = $("upAutoHint");
+    if (!listEl) return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session?.access_token) return;
+      const r = await fetch("/api/tiktok-schedules", { headers: { Authorization: "Bearer " + session.access_token } });
+      const j = await r.json().catch(() => ({}));
+      const rows = Array.isArray(j?.data) ? j.data : [];
+      if (!rows.length) {
+        listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted)">No TikTok auto-upload schedules yet.</div>';
+        return;
+      }
+      listEl.innerHTML = "";
+      rows.forEach(s => {
+        const div = document.createElement("div");
+        div.className = "up-auto-item";
+        div.innerHTML = `
+          <div>
+            <b>@${escapeHtml(s.tiktok_username)}</b> · Every <b>${Number(s.interval_minutes)} min</b> · <span style="color:${s.enabled ? "#34d399" : "var(--muted)"};font-weight:700">${s.enabled ? "Active" : "Paused"}</span>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">${escapeHtml(s.last_status || "Waiting")} (Night shutoff: 10 PM–7 AM)</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn sm" data-act="run">Run 1 Now</button>
+            <button type="button" class="btn sm" data-act="toggle">${s.enabled ? "Pause" : "Resume"}</button>
+            <button type="button" class="btn sm bad" data-act="del">Delete</button>
+          </div>`;
+        div.querySelector('[data-act="run"]').onclick = async b => {
+          b.target.disabled = true; b.target.textContent = "Running…";
+          try {
+            const rr = await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+            const rj = await rr.json().catch(() => ({}));
+            if (!rr.ok || rj.error) throw new Error(rj.error?.message || "Run failed");
+            hint.textContent = rj.data?.status === "posted" ? `Posted "${rj.data.title}" from @${s.tiktok_username}!` : (rj.data?.message || "Checked @"+s.tiktok_username);
+            hint.className = "hint ok";
+            loadAutoSchedules();
+          } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; b.target.disabled = false; b.target.textContent = "Run 1 Now"; }
+        };
+        div.querySelector('[data-act="toggle"]').onclick = async () => {
+          await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/toggle`, { method: "POST", headers: { Authorization: "Bearer " + session.access_token } });
+          loadAutoSchedules();
+        };
+        div.querySelector('[data-act="del"]').onclick = async () => {
+          await fetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}`, { method: "DELETE", headers: { Authorization: "Bearer " + session.access_token } });
+          loadAutoSchedules();
+        };
+        listEl.appendChild(div);
+      });
+    } catch {}
+  }
+  if ($("upAutoAdd")) {
+    $("upAutoAdd").onclick = async () => {
+      const u = ($("upAutoUser")?.value || "").trim().replace(/^@+/, "");
+      const mins = Math.max(5, Number($("upAutoInt")?.value || 10));
+      const hint = $("upAutoHint");
+      if (!u) { hint.textContent = "Enter a TikTok @username first."; hint.className = "hint bad"; return; }
+      $("upAutoAdd").disabled = true;
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        if (!session?.access_token) throw new Error("Sign in first.");
+        const r = await fetch("/api/tiktok-schedules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+          body: JSON.stringify({ tiktokUsername: u, intervalMinutes: mins, tzOffsetMin: new Date().getTimezoneOffset() })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || j.error) throw new Error(j.error?.message || "Could not add schedule.");
+        $("upAutoUser").value = "";
+        hint.textContent = `Scheduled @${u} every ${mins} min (pauses 10 PM–7 AM).`;
+        hint.className = "hint ok";
+        loadAutoSchedules();
+      } catch (e) { hint.textContent = e.message; hint.className = "hint bad"; }
+      finally { $("upAutoAdd").disabled = false; }
+    };
+    loadAutoSchedules();
+  }
+
 }
 
 function renderUpQueue() {
@@ -364,9 +586,12 @@ function renderUpQueue() {
           <button type="button" class="up-or ${item.orientation === "landscape" ? "on" : ""}" data-o="landscape">Landscape (16:9)</button>
           <button type="button" class="up-or ${item.orientation === "square" ? "on" : ""}" data-o="square">Square (1:1)</button>
         </div>
+        ${item.isSilent && !item.soundId && !item.externalSound ? `<div class="up-silent-alert"><span>Hey, your video <b>${escapeHtml(item.title || item.file.name)}</b> doesn't have any sound. Would you like to add a sound to it?</span><button type="button" class="btn sm primary up-pick-ext">Add Sound</button></div>` : ""}
+        ${item.externalSound ? `<div class="up-silent-alert" style="background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.3)"><span>Added sound: <b>${escapeHtml(item.externalSound.title)}</b> — ${escapeHtml(item.externalSound.artist)} (${escapeHtml(item.externalSound.source)})</span><button type="button" class="btn sm up-clr-ext">Remove</button></div>` : ""}
         <div class="up-snd-row">
           <select class="up-snd" aria-label="Choose a sound">${soundSelectHtml(item.soundId || "")}</select>
           <button type="button" class="up-or up-snd-prev" ${item.soundId ? "" : "disabled"}><span class="ms" style="font-size:16px">${isPlaying ? "stop" : "play_arrow"}</span>${isPlaying ? "Stop" : "Preview"}</button>
+          <button type="button" class="up-or up-pick-ext2" title="Browse Webify, Web Tok Sounds & Deezer"><span class="ms" style="font-size:15px">music_note</span>Browse Music</button>
           <a href="/sounds" target="_blank" class="up-snd-link">+ Upload sound</a>
         </div>
       </div>
@@ -386,6 +611,14 @@ function renderUpQueue() {
     card.querySelectorAll(".up-or[data-o]").forEach(b => {
       b.onclick = () => { item.orientation = b.dataset.o; renderUpQueue(); };
     });
+    const openPicker = () => openUploadSoundPicker(item.title || item.file.name, picked => {
+      if (picked.source === "webtok" && picked.id) { item.soundId = picked.id; item.externalSound = null; }
+      else { item.externalSound = picked; item.soundId = ""; }
+      renderUpQueue();
+    });
+    const pick1 = card.querySelector(".up-pick-ext"); if (pick1) pick1.onclick = openPicker;
+    const pick2 = card.querySelector(".up-pick-ext2"); if (pick2) pick2.onclick = openPicker;
+    const clrExt = card.querySelector(".up-clr-ext"); if (clrExt) clrExt.onclick = () => { item.externalSound = null; renderUpQueue(); };
     const sndSel = card.querySelector(".up-snd");
     const prevBtn = card.querySelector(".up-snd-prev");
     sndSel.onchange = () => {
@@ -486,6 +719,13 @@ async function submitBatchUpload() {
           });
           const sj = await sr.json().catch(() => ({}));
           if (!sr.ok || sj.error) throw new Error(sj.error?.message || "Could not attach sound.");
+        }
+        if (item.externalSound && insRes.data?.id) {
+          await fetch(`/api/videos/${encodeURIComponent(insRes.data.id)}/attach-sound`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify(item.externalSound)
+          }).catch(() => {});
         }
         setSt("Done");
         okCount++;
