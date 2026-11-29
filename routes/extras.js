@@ -82,6 +82,11 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
       "CREATE INDEX IF NOT EXISTS idx_vsnd_user ON video_sounds(user_id)",
       "CREATE INDEX IF NOT EXISTS idx_tickets_user ON support_tickets(user_id, updated_at DESC)",
       "CREATE INDEX IF NOT EXISTS idx_ticket_replies ON support_replies(ticket_id, id)",
+      "CREATE TABLE IF NOT EXISTS user_e2ee_keys (user_id TEXT PRIMARY KEY, public_jwk TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS e2ee_group_keys (group_id TEXT NOT NULL, user_id TEXT NOT NULL, sender_id TEXT NOT NULL, wrapped_key TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (group_id, user_id))",
+      "CREATE TABLE IF NOT EXISTS tiktok_auto_schedules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tiktok_username TEXT NOT NULL, interval_minutes INTEGER NOT NULL DEFAULT 10, night_start_hour INTEGER NOT NULL DEFAULT 22, night_end_hour INTEGER NOT NULL DEFAULT 7, tz_offset_min INTEGER NOT NULL DEFAULT 300, enabled INTEGER NOT NULL DEFAULT 1, posted_urls TEXT NOT NULL DEFAULT '[]', last_run_at TEXT, last_status TEXT, created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS tiktok_auto_logs (id TEXT PRIMARY KEY, schedule_id TEXT, user_id TEXT NOT NULL, tiktok_username TEXT NOT NULL, status TEXT NOT NULL, details TEXT, video_id TEXT, created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS video_sound_tracks (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, audio_url TEXT NOT NULL, source TEXT NOT NULL, cover_url TEXT, updated_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_cpoll_vid ON comment_polls(video_id, created_at DESC)",
     ], "write");
 
@@ -388,7 +393,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
         const chk = await app.locals.checkTextSafety(body.data.text, "Comment");
         if (!chk.safe) return deny(res, 403, `Comment blocked by safety filter: ${chk.reason}`);
       }
-      if (req.method === "POST" && req.path === "/db" && body.table === "messages" && body.op === "insert" && body.data?.body && app.locals.checkTextSafety) {
+      if (req.method === "POST" && req.path === "/db" && body.table === "messages" && body.op === "insert" && body.data?.body && !/^e2ee:v1:/i.test(String(body.data.body).trim()) && app.locals.checkTextSafety) {
         const chk = await app.locals.checkTextSafety(body.data.body, "Message");
         if (!chk.safe) return deny(res, 403, `Message blocked by safety filter: ${chk.reason}`);
       }
@@ -1599,7 +1604,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     await requireMember(gid, uid);
     const body = String(req.body?.body || "").trim();
     if (!body || body.length > 1000) throw new HttpError(400, "Message must be 1 to 1000 characters.");
-    if (app.locals.checkTextSafety) {
+    if (app.locals.checkTextSafety && !/^e2ee:v1:/i.test(body)) {
       const chk = await app.locals.checkTextSafety(body, "Message");
       if (!chk.safe) throw new HttpError(403, `Message blocked by safety filter: ${chk.reason}`);
     }
@@ -2629,5 +2634,305 @@ Status: ${status}
   app.get("/api/admin/log", wrap(async req => {
     const me = needAdmin(req); if (me.role !== "owner") throw new HttpError(403, "Only the owner can see the log");
     return { data: await run(`SELECT l.action, l.detail, l.created_at, p.username AS admin FROM admin_log l LEFT JOIN profiles p ON p.id = l.admin_id ORDER BY l.id DESC LIMIT 100`), error: null };
+  }));
+
+  /* ---------- End-to-End Encryption (E2EE) Public Keys ---------- */
+  app.post("/api/e2ee/key", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const pub = typeof req.body?.publicJwk === "string" ? req.body.publicJwk : JSON.stringify(req.body?.publicJwk || {});
+    if (!pub || pub.length < 20 || pub.length > 2000) throw new HttpError(400, "Invalid public key");
+    await db.execute({
+      sql: "INSERT INTO user_e2ee_keys (user_id, public_jwk, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET public_jwk=excluded.public_jwk, updated_at=excluded.updated_at",
+      args: [uid, pub, nowIso()]
+    });
+    return { data: true, error: null };
+  }));
+
+  app.get("/api/e2ee/key/:userId", wrap(async req => {
+    await ensure();
+    const target = String(req.params.userId || "").trim();
+    const row = (await run("SELECT public_jwk, updated_at FROM user_e2ee_keys WHERE user_id = ?", [target]))[0];
+    return { data: row ? { publicJwk: JSON.parse(row.public_jwk), updated_at: row.updated_at } : null, error: null };
+  }));
+
+  app.post("/api/e2ee/group/:groupId/keys", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const gid = String(req.params.groupId || "").trim();
+    await requireMember(gid, uid);
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    const ts = nowIso();
+    const stmts = entries.slice(0, 100).map(e => ({
+      sql: "INSERT INTO e2ee_group_keys (group_id, user_id, sender_id, wrapped_key, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id, user_id) DO UPDATE SET sender_id=excluded.sender_id, wrapped_key=excluded.wrapped_key, updated_at=excluded.updated_at",
+      args: [gid, String(e.userId), uid, String(e.wrappedKey).slice(0, 1000), ts]
+    }));
+    if (stmts.length) await db.batch(stmts, "write");
+    return { data: true, error: null };
+  }));
+
+  app.get("/api/e2ee/group/:groupId/key", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const gid = String(req.params.groupId || "").trim();
+    await requireMember(gid, uid);
+    const row = (await run(
+      `SELECT g.sender_id, g.wrapped_key, k.public_jwk AS sender_pub
+       FROM e2ee_group_keys g LEFT JOIN user_e2ee_keys k ON k.user_id = g.sender_id
+       WHERE g.group_id = ? AND g.user_id = ?`,
+      [gid, uid]
+    ))[0];
+    if (!row) return { data: null, error: null };
+    return { data: { senderId: row.sender_id, wrappedKey: row.wrapped_key, senderPub: row.sender_pub ? JSON.parse(row.sender_pub) : null }, error: null };
+  }));
+
+  /* ---------- Scheduled TikTok Account Auto-Uploader (5 min min + Night Shutoff) ---------- */
+  function isNightQuietHours(startH, endH, tzOffsetMin) {
+    const localMs = Date.now() - Number(tzOffsetMin || 0) * 60000;
+    const h = new Date(localMs).getUTCHours();
+    if (startH === endH) return false;
+    if (startH > endH) return h >= startH || h < endH;
+    return h >= startH && h < endH;
+  }
+
+  function mapTikwmList(list, clean) {
+    return (Array.isArray(list) ? list : []).map(v => {
+      let play = String(v.play || v.hdplay || v.wmplay || "").trim();
+      if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+      const rawTitle = String(v.title || v.desc || "").trim();
+      return {
+        vid: String(v.video_id || v.aweme_id || v.id || ""),
+        title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+        description: rawTitle.slice(0, 300),
+        hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+        playUrl: play
+      };
+    }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
+  }
+
+  async function fetchTikTokProfileVideos(username) {
+    const clean = String(username || "").replace(/^@+/, "").trim();
+    if (!clean) return { videos: [], sourceInfo: "empty username" };
+    const notes = [];
+
+    try {
+      const r = await fetch("https://www.tikwm.com/api/user/posts", {
+        method: "POST",
+        headers: { "User-Agent": TT_UA, "Content-Type": "application/x-www-form-urlencoded", "Referer": "https://www.tikwm.com/", "Origin": "https://www.tikwm.com" },
+        body: `unique_id=${encodeURIComponent(clean)}&count=12&cursor=0`,
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const mapped = mapTikwmList(j?.data?.videos || j?.data?.aweme_list, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm POST" };
+      notes.push(`tikwm POST: ${j?.msg || r.status}`);
+    } catch (e) { notes.push(`tikwm POST err: ${e.message}`); }
+
+    try {
+      const r = await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(clean)}&count=12`, {
+        headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const mapped = mapTikwmList(j?.data?.videos || j?.data?.aweme_list, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm GET" };
+      notes.push(`tikwm GET: ${j?.msg || r.status}`);
+    } catch (e) { notes.push(`tikwm GET err: ${e.message}`); }
+
+    try {
+      const r = await fetch(`https://www.tiktok.com/@${encodeURIComponent(clean)}`, {
+        headers: { "User-Agent": TT_UA, "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const html = await r.text();
+      const ids = new Set();
+      for (const m of html.matchAll(/\/video\/(\d{15,22})/g)) ids.add(m[1]);
+      for (const m of html.matchAll(/"itemId":"(\d{15,22})"/g)) ids.add(m[1]);
+      if (ids.size) {
+        const out = [];
+        for (const vid of [...ids].slice(0, 5)) {
+          const url = `https://www.tiktok.com/@${clean}/video/${vid}`;
+          const res = (await fetchTikTokViaTikwm(url, true)) || (await fetchTikTokViaTikwm(url, false)) || (await fetchTikTokViaTiklydown(url));
+          if (res?.playUrl) {
+            out.push({
+              vid,
+              title: res.rawCaption.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
+              description: res.rawCaption.slice(0, 300),
+              hashtags: [...new Set((res.rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
+              playUrl: res.playUrl
+            });
+          }
+        }
+        if (out.length) return { videos: out, sourceInfo: "tiktok direct scrape" };
+      }
+      notes.push(`direct scrape: ${r.status} (${ids.size} ids)`);
+    } catch (e) { notes.push(`direct err: ${e.message}`); }
+
+    try {
+      const r = await fetch(`https://www.tikwm.com/api/feed/search?keywords=${encodeURIComponent(clean)}&count=15`, {
+        headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const j = await r.json().catch(() => null);
+      const raw = (j?.data?.videos || []).filter(v => String(v.author?.unique_id || "").toLowerCase() === clean.toLowerCase());
+      const mapped = mapTikwmList(raw, clean);
+      if (mapped.length) return { videos: mapped, sourceInfo: "tikwm search" };
+      notes.push(`tikwm search: ${raw.length} matches`);
+    } catch (e) { notes.push(`tikwm search err: ${e.message}`); }
+
+    return { videos: [], sourceInfo: notes.join(" | ") };
+  }
+
+  async function logAutoUpload(scheduleId, userId, username, status, details, videoId = null) {
+    try {
+      await ensure();
+      await db.execute({
+        sql: "INSERT INTO tiktok_auto_logs (id, schedule_id, user_id, tiktok_username, status, details, video_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
+        args: [crypto.randomUUID(), scheduleId || null, userId, username, status, String(details || "").slice(0, 400), videoId, nowIso()]
+      });
+    } catch {}
+  }
+
+  async function runOneTikTokSchedule(sch) {
+    await ensure();
+    if (isNightQuietHours(Number(sch.night_start_hour ?? 22), Number(sch.night_end_hour ?? 7), Number(sch.tz_offset_min ?? 300))) {
+      const msg = "Paused for night shutoff (10 PM – 7 AM)";
+      await db.execute({ sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?", args: [msg, nowIso(), sch.id] });
+      await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "night_pause", msg);
+      return { skippedNight: true };
+    }
+    const { videos, sourceInfo } = await fetchTikTokProfileVideos(sch.tiktok_username);
+    const posted = safeArr(sch.posted_urls);
+    const nextVid = videos.find(v => !posted.includes(v.vid));
+    if (!nextVid) {
+      const msg = videos.length
+        ? `All ${videos.length} recent videos from @${sch.tiktok_username} already posted`
+        : `No public videos found for @${sch.tiktok_username} (${sourceInfo || "no match"})`;
+      await db.execute({ sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?", args: [msg.slice(0, 200), nowIso(), sch.id] });
+      await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "no_videos", msg);
+      return { none: true, details: msg };
+    }
+    const id = crypto.randomUUID(), ts = nowIso();
+    const tags = nextVid.hashtags.length ? nextVid.hashtags : ["#tiktok", "#webtok"];
+    try {
+      await db.execute({
+        sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, created_at) VALUES (?,?,?,?,?,?,?,?)",
+        args: [id, sch.user_id, nextVid.title, nextVid.description || null, nextVid.playUrl, "portrait", JSON.stringify(tags), ts]
+      });
+    } catch {
+      await db.execute({
+        sql: "INSERT INTO videos (id, user_id, title, video_url, hashtags, created_at) VALUES (?,?,?,?,?,?)",
+        args: [id, sch.user_id, nextVid.title, nextVid.playUrl, JSON.stringify(tags), ts]
+      });
+    }
+    posted.push(nextVid.vid);
+    const okMsg = `Posted "${nextVid.title}" via ${sourceInfo} at ${ts.slice(11, 16)} UTC`;
+    await db.execute({
+      sql: "UPDATE tiktok_auto_schedules SET posted_urls = ?, last_run_at = ?, last_status = ? WHERE id = ?",
+      args: [JSON.stringify(posted.slice(-100)), ts, okMsg, sch.id]
+    });
+    await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "posted", okMsg, id);
+    return { posted: nextVid.title, videoId: id };
+  }
+
+  setInterval(async () => {
+    try {
+      await ensure();
+      const rows = await run("SELECT * FROM tiktok_auto_schedules WHERE enabled = 1");
+      const now = Date.now();
+      for (const sch of rows) {
+        const minMs = Math.max(5, Number(sch.interval_minutes || 10)) * 60000;
+        const lastMs = sch.last_run_at ? Date.parse(sch.last_run_at) : 0;
+        if (now - lastMs >= minMs) await runOneTikTokSchedule(sch).catch(() => {});
+      }
+    } catch {}
+  }, 60000);
+
+  app.get("/api/tiktok-schedules", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const rows = await run("SELECT * FROM tiktok_auto_schedules WHERE user_id = ? ORDER BY created_at DESC", [uid]);
+    return { data: rows, error: null };
+  }));
+
+  app.post("/api/tiktok-schedules", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const tiktokUsername = String(req.body?.tiktokUsername || "").replace(/^@+/, "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 40);
+    if (!tiktokUsername) throw new HttpError(400, "Enter a TikTok @username.");
+    const intervalMinutes = Math.max(5, Math.min(1440, Math.floor(Number(req.body?.intervalMinutes || 10))));
+    const nightStartHour = Math.max(0, Math.min(23, Math.floor(Number(req.body?.nightStartHour ?? 22))));
+    const nightEndHour = Math.max(0, Math.min(23, Math.floor(Number(req.body?.nightEndHour ?? 7))));
+    const tzOffsetMin = Number.isFinite(Number(req.body?.tzOffsetMin)) ? Number(req.body.tzOffsetMin) : 300;
+    const id = crypto.randomUUID(), ts = nowIso();
+    await db.execute({
+      sql: "INSERT INTO tiktok_auto_schedules (id, user_id, tiktok_username, interval_minutes, night_start_hour, night_end_hour, tz_offset_min, enabled, posted_urls, last_status, created_at) VALUES (?,?,?,?,?,?,?,1,'[]',?,?)",
+      args: [id, uid, tiktokUsername, intervalMinutes, nightStartHour, nightEndHour, tzOffsetMin, "Scheduled (active)", ts]
+    });
+    return { data: { id, tiktok_username: tiktokUsername, interval_minutes: intervalMinutes }, error: null };
+  }));
+
+  app.post("/api/tiktok-schedules/:id/toggle", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    await db.execute({ sql: "UPDATE tiktok_auto_schedules SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END WHERE id = ? AND user_id = ?", args: [String(req.params.id || ""), uid] });
+    return { data: true, error: null };
+  }));
+
+  app.post("/api/tiktok-schedules/:id/run", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const sch = (await run("SELECT * FROM tiktok_auto_schedules WHERE id = ? AND user_id = ?", [String(req.params.id || ""), uid]))[0];
+    if (!sch) throw new HttpError(404, "Schedule not found");
+    return { data: await runOneTikTokSchedule(sch), error: null };
+  }));
+
+  app.delete("/api/tiktok-schedules/:id", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    await db.execute({ sql: "DELETE FROM tiktok_auto_schedules WHERE id = ? AND user_id = ?", args: [String(req.params.id || ""), uid] });
+    return { data: true, error: null };
+  }));
+
+  app.get("/api/admin/tiktok-logs", wrap(async req => {
+    needAdmin(req);
+    await ensure();
+    const [logs, schedules] = await Promise.all([
+      run("SELECT l.*, p.username AS owner_username FROM tiktok_auto_logs l LEFT JOIN profiles p ON p.id = l.user_id ORDER BY l.created_at DESC LIMIT 60"),
+      run("SELECT s.*, p.username AS owner_username FROM tiktok_auto_schedules s LEFT JOIN profiles p ON p.id = s.user_id ORDER BY s.created_at DESC")
+    ]);
+    return { data: { logs, schedules }, error: null };
+  }));
+
+  /* ---------- Silent Video Sound Tracks (Webify, Web Tok Sounds, Deezer) ---------- */
+  app.post("/api/videos/:id/attach-sound", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const vid = String(req.params.id || "").trim();
+    const v = (await run("SELECT user_id FROM videos WHERE id = ?", [vid]))[0];
+    if (!v) throw new HttpError(404, "Video not found");
+    if (v.user_id !== uid) throw new HttpError(403, "Only the video creator can add a sound.");
+    const title = String(req.body?.title || "Added Sound").trim().slice(0, 100);
+    const artist = String(req.body?.artist || "").trim().slice(0, 80);
+    const audio_url = String(req.body?.audio_url || "").trim();
+    const source = String(req.body?.source || "webtok").slice(0, 24);
+    const cover_url = req.body?.cover_url ? String(req.body.cover_url).slice(0, 500) : null;
+    if (!/^https?:\/\//i.test(audio_url)) throw new HttpError(400, "Invalid audio URL");
+    await db.execute({
+      sql: "INSERT INTO video_sound_tracks (video_id, user_id, title, artist, audio_url, source, cover_url, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, audio_url=excluded.audio_url, source=excluded.source, cover_url=excluded.cover_url, updated_at=excluded.updated_at",
+      args: [vid, uid, title, artist, audio_url, source, cover_url, nowIso()]
+    });
+    return { data: { video_id: vid, title, artist, audio_url, source }, error: null };
+  }));
+
+  app.get("/api/videos/sound-tracks", wrap(async req => {
+    await ensure();
+    const ids = String(req.query.ids || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 50);
+    if (!ids.length) return { data: {}, error: null };
+    const ph = ids.map(() => "?").join(",");
+    const rows = await run(`SELECT * FROM video_sound_tracks WHERE video_id IN (${ph})`, ids);
+    const out = {};
+    rows.forEach(r => { out[r.video_id] = r; });
+    return { data: out, error: null };
   }));
 };
