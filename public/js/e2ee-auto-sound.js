@@ -59,7 +59,7 @@
 
     let myUid = null;
     let myKeyPair = null; // { privateKey, publicKey, publicJwk }
-    const dmKeyCache = new Map(); // otherUid -> CryptoKey | null
+    const dmKeyCache = new Map(); // otherUid -> Promise<CryptoKey | null>
     const grpKeyCache = new Map(); // gid -> CryptoKey | null
 
     async function ensureMyKeys() {
@@ -85,23 +85,25 @@
       return myKeyPair;
     }
 
-    async function getDmAesKey(otherUid) {
-      if (!otherUid || otherUid.startsWith("00000000-")) return null;
+    function getDmAesKey(otherUid) {
+      if (!otherUid || otherUid.startsWith("00000000-")) return Promise.resolve(null);
       if (dmKeyCache.has(otherUid)) return dmKeyCache.get(otherUid);
-      const kp = await ensureMyKeys();
-      if (!kp) return null;
-      const res = await api("/api/e2ee/key/" + encodeURIComponent(otherUid)).catch(() => null);
-      if (!res?.publicJwk) { dmKeyCache.set(otherUid, null); return null; }
-      const theirPub = await crypto.subtle.importKey("jwk", res.publicJwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
-      const aes = await crypto.subtle.deriveKey(
-        { name: "ECDH", public: theirPub },
-        kp.privateKey,
-        { name: "AES-GCM", length: 256 },
-        false,
-        ["encrypt", "decrypt"]
-      );
-      dmKeyCache.set(otherUid, aes);
-      return aes;
+      const p = (async () => {
+        const kp = await ensureMyKeys();
+        if (!kp) return null;
+        const res = await api("/api/e2ee/key/" + encodeURIComponent(otherUid)).catch(() => null);
+        if (!res?.publicJwk) return null;
+        const theirPub = await crypto.subtle.importKey("jwk", res.publicJwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
+        return crypto.subtle.deriveKey(
+          { name: "ECDH", public: theirPub },
+          kp.privateKey,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["encrypt", "decrypt"]
+        );
+      })();
+      dmKeyCache.set(otherUid, p);
+      return p;
     }
 
     async function getGroupAesKey(gid, createIfMissing = false) {
@@ -203,63 +205,97 @@
       return origFetch(input, init);
     };
 
+    let decryptTimer = null;
+    let decryptRunning = false;
+    let observedMsgsEl = null;
+    let msgsObs = null;
+
+    function scheduleDecrypt() {
+      if (decryptTimer) return;
+      decryptTimer = setTimeout(() => {
+        decryptTimer = null;
+        decryptVisibleMessages();
+      }, 60);
+    }
+
     async function decryptVisibleMessages() {
+      if (decryptRunning) return;
       const msgsEl = document.getElementById("msgs");
       const chatEl = document.getElementById("chat");
       if (!msgsEl || !chatEl) return;
 
-      const isBot = typeof cur !== "undefined" && cur && (cur.isAi || cur.isNotif);
-      if (typeof cur !== "undefined" && cur && !isBot) {
-        let bar = chatEl.querySelector(".wt-e2ee-bar");
-        if (!bar) {
-          bar = document.createElement("div");
-          bar.className = "wt-e2ee-bar";
-          const head = document.getElementById("head");
-          if (head && head.nextSibling) chatEl.insertBefore(bar, head.nextSibling);
-        }
-        const aes = (typeof curType !== "undefined" && curType === "group")
-          ? await getGroupAesKey(cur.id, false)
-          : await getDmAesKey(cur.id);
-        if (aes || (typeof curType !== "undefined" && curType === "group")) {
-          bar.className = "wt-e2ee-bar";
-          bar.innerHTML = `<span class="ms fill" style="font-size:15px">lock</span>End-to-End Encrypted — Not even admins can read these messages`;
-        } else {
-          bar.className = "wt-e2ee-bar wait";
-          bar.innerHTML = `<span class="ms" style="font-size:15px">lock_open</span>End-to-End Encryption Ready — Waiting for @${esc(cur.username || "recipient")} to open Messages`;
-        }
+      if (observedMsgsEl !== msgsEl) {
+        observedMsgsEl = msgsEl;
+        if (msgsObs) msgsObs.disconnect();
+        msgsObs = new MutationObserver(scheduleDecrypt);
+        msgsObs.observe(msgsEl, { childList: true });
       }
 
-      const nodes = [...msgsEl.querySelectorAll(".m, .bubble")];
-      for (const el of nodes) {
-        if (el.dataset.e2eeDone) continue;
-        const raw = (el.textContent || "").trim();
-        if (!raw.startsWith(E2EE_PREFIX)) continue;
-        el.dataset.e2eeDone = "1";
-        try {
-          let aes = null;
-          if (typeof curType !== "undefined" && curType === "group" && cur?.id) aes = await getGroupAesKey(cur.id, false);
-          else if (typeof cur !== "undefined" && cur?.id) aes = await getDmAesKey(cur.id);
-          if (aes) {
-            const plain = await decryptText(raw, aes);
-            el.textContent = plain;
-            const lock = document.createElement("span");
-            lock.className = "wt-e2ee-lock";
-            lock.title = "End-to-End Encrypted";
-            lock.textContent = "🔒";
-            el.appendChild(lock);
-          } else {
+      decryptRunning = true;
+      try {
+        const isBot = typeof cur !== "undefined" && cur && (cur.isAi || cur.isNotif);
+        const chatId = (typeof cur !== "undefined" && cur) ? String(cur.id || "") : "";
+        if (chatId && !isBot) {
+          let bar = chatEl.querySelector(".wt-e2ee-bar");
+          const aes = (typeof curType !== "undefined" && curType === "group")
+            ? await getGroupAesKey(chatId, false)
+            : await getDmAesKey(chatId);
+          const stateKey = chatId + ":" + ((aes || curType === "group") ? "on" : "wait");
+          if (!bar) {
+            bar = document.createElement("div");
+            const head = document.getElementById("head");
+            if (head && head.nextSibling) chatEl.insertBefore(bar, head.nextSibling);
+          }
+          if (bar.dataset.e2eeState !== stateKey) {
+            bar.dataset.e2eeState = stateKey;
+            if (aes || (typeof curType !== "undefined" && curType === "group")) {
+              bar.className = "wt-e2ee-bar";
+              bar.innerHTML = `<span class="ms fill" style="font-size:15px">lock</span>End-to-End Encrypted — Not even admins can read these messages`;
+            } else {
+              bar.className = "wt-e2ee-bar wait";
+              bar.innerHTML = `<span class="ms" style="font-size:15px">lock_open</span>End-to-End Encryption Ready — Waiting for @${esc(cur.username || "recipient")} to open Messages`;
+            }
+          }
+        }
+
+        const nodes = msgsEl.querySelectorAll(".m:not([data-e2ee-done]), .bubble:not([data-e2ee-done])");
+        if (!nodes.length) return;
+        let aes = null;
+        if (typeof curType !== "undefined" && curType === "group" && chatId) aes = await getGroupAesKey(chatId, false);
+        else if (chatId) aes = await getDmAesKey(chatId);
+
+        for (const el of nodes) {
+          el.dataset.e2eeDone = "1";
+          const raw = (el.textContent || "").trim();
+          if (!raw.startsWith(E2EE_PREFIX)) continue;
+          try {
+            if (aes) {
+              const plain = await decryptText(raw, aes);
+              el.textContent = plain;
+              const lock = document.createElement("span");
+              lock.className = "wt-e2ee-lock";
+              lock.title = "End-to-End Encrypted";
+              lock.textContent = "🔒";
+              el.appendChild(lock);
+            } else {
+              el.textContent = "🔒 Encrypted message (key unavailable on this device)";
+            }
+          } catch {
             el.textContent = "🔒 Encrypted message (key unavailable on this device)";
           }
-        } catch {
-          el.textContent = "🔒 Encrypted message (key unavailable on this device)";
         }
+      } finally {
+        decryptRunning = false;
       }
     }
 
     ensureMyKeys();
-    const msgObs = new MutationObserver(() => decryptVisibleMessages());
-    msgObs.observe(document.body, { childList: true, subtree: true });
-    setInterval(decryptVisibleMessages, 1500);
+    const chatElInit = document.getElementById("chat");
+    if (chatElInit) {
+      const chatObs = new MutationObserver(scheduleDecrypt);
+      chatObs.observe(chatElInit, { childList: true });
+    }
+    setTimeout(scheduleDecrypt, 300);
   }
 
   /* =========================================================================

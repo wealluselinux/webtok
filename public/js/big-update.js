@@ -465,8 +465,15 @@
   setTimeout(injectLaunchers, 400);
   setTimeout(injectMessagesRoom, 1200);
   if (page === "messages") {
-    const mo = new MutationObserver(() => injectMessagesRoom());
-    mo.observe(document.body, { childList: true, subtree: true });
+    const flEl = document.getElementById("fl") || document.getElementById("list");
+    if (flEl) {
+      let moTmr = null;
+      const mo = new MutationObserver(() => {
+        if (moTmr || document.getElementById("wtMsgGlobalRow")) return;
+        moTmr = setTimeout(() => { moTmr = null; injectMessagesRoom(); }, 100);
+      });
+      mo.observe(flEl, { childList: true });
+    }
   }
   api("/api/quests/me").then(q => {
     const badge = document.getElementById("wtStreakBadge");
