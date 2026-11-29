@@ -13,11 +13,12 @@
         fakeBrowser: false,
         winBrowser: "edge",
         proxyEnabled: true,
+        proxyMode: "builtin",
         proxyRelay: "",
         ...JSON.parse(localStorage.getItem("wt_pc_look") || "{}")
       };
     } catch {
-      return { enabled: false, style: "nocturnal", light: false, glass: true, wpMode: "default", customWp: "", fakeBrowser: false, winBrowser: "edge" };
+      return { enabled: false, style: "nocturnal", light: false, glass: true, wpMode: "default", customWp: "", fakeBrowser: false, winBrowser: "edge", proxyEnabled: true, proxyMode: "builtin", proxyRelay: "" };
     }
   }
   function saveCfg(next) {
@@ -491,6 +492,38 @@
         </div>`}
     </div>`;
 
+  const proxyCardHtml = `
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="pcs-lbl">Web Proxy &amp; Relays</div>
+      <div style="font-size:12px;opacity:.78">Automatically routes external sites through Web Tok so school extensions like Linewize only see <code>webtok.onrender.com</code>.</div>
+      <div class="pcs-seg" id="pcsPxSeg">
+        <button type="button" data-px="on">On (Auto Web Tok)</button>
+        <button type="button" data-px="off">Off (Direct)</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="pcs-lbl">Proxy Server</div>
+        <select class="pcs-in" id="pcsPxMode" style="cursor:pointer">
+          <option value="builtin">Web Tok Built-in (Auto + Fallbacks)</option>
+          <option value="corsproxy">Backup Proxy 1 (CorsProxy)</option>
+          <option value="allorigins">Backup Proxy 2 (AllOrigins)</option>
+          <option value="codetabs">Backup Proxy 3 (CodeTabs)</option>
+          <option value="relay">Spare Chromebook / Custom Relay</option>
+        </select>
+      </div>
+      <div id="pcsPxRelayWrap" style="display:flex;flex-direction:column;gap:8px">
+        <input type="url" class="pcs-in" id="pcsPxRelayIn" placeholder="Optional Relay URL (e.g. https://xxxx.trycloudflare.com)">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="pc-btn p" id="pcsPxSave">Save Proxy</button>
+          <button type="button" class="pc-btn" id="pcsPxReset">Use Web Tok Built-in</button>
+        </div>
+        <details style="font-size:11.5px;opacity:.82;background:rgba(255,255,255,.05);padding:8px 10px;border-radius:8px">
+          <summary style="cursor:pointer;font-weight:700">How to run a relay on your spare Chromebook</summary>
+          <pre style="white-space:pre-wrap;font-size:10.5px;margin:6px 0 0;user-select:all">node -e "require('http').createServer(async(q,s)=>{const u=new URL(q.url,'http://x').searchParams.get('url');if(!u)return s.end('ok');const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0'}});s.writeHead(r.status,{'Content-Type':r.headers.get('content-type')||'text/html'});s.end(Buffer.from(await r.arrayBuffer()))}).listen(8787)"</pre>
+          <div style="margin-top:4px">Expose port 8787 with <code>cloudflared tunnel --url http://localhost:8787</code> and paste the URL above.</div>
+        </details>
+      </div>
+    </div>`;
+
   const appsFormHtml = `
     <div style="display:flex;flex-direction:column;gap:12px">
       <div class="pcs-lbl">Add New App</div>
@@ -563,6 +596,7 @@
         <div class="nocs-main" id="pcsPaneSys" style="display:none">
           <h2 style="margin:0;font-size:19px">System &amp; Browser</h2>
           <div class="nocs-box">${fakeBrowserCardHtml}</div>
+          <div class="nocs-box">${proxyCardHtml}</div>
           <div class="nocs-box" style="display:flex;flex-direction:column;gap:14px">
             <div class="pcs-lbl">Desktop Style</div>
             <div class="pcs-seg" id="pcsStyleSeg">
@@ -640,6 +674,7 @@
         <div class="w11s-main" id="pcsPaneSys" style="display:none">
           <h2 style="margin:0;font-size:22px;font-weight:600">System &amp; Browser</h2>
           <div class="w11s-card">${fakeBrowserCardHtml}</div>
+          <div class="w11s-card">${proxyCardHtml}</div>
           <div class="w11s-card">
             <div class="pcs-lbl">Desktop Style</div>
             <div class="pcs-seg" id="pcsStyleSeg">
@@ -800,8 +835,11 @@
     const s = String(href || "").trim();
     if (!s || s.startsWith("/") || s.startsWith(location.origin) || !cfg.proxyEnabled) return s;
     if (!/^https?:\/\//i.test(s)) return s;
+    const mode = String(cfg.proxyMode || "builtin").trim();
     const relay = String(cfg.proxyRelay || "").trim();
-    return "/api/pc/proxy?url=" + encodeURIComponent(s) + (relay ? "&relay=" + encodeURIComponent(relay) : "");
+    return "/api/pc/proxy?url=" + encodeURIComponent(s)
+      + (mode && mode !== "builtin" ? "&mode=" + encodeURIComponent(mode) : "")
+      + (relay ? "&relay=" + encodeURIComponent(relay) : "");
   }
 
   function updateProxyBtnUI() {
@@ -809,13 +847,19 @@
     if (!btn) return;
     btn.style.color = cfg.proxyEnabled ? "#34d399" : "";
     btn.style.background = cfg.proxyEnabled ? "rgba(52,211,153,.14)" : "";
-    btn.title = cfg.proxyEnabled
-      ? (cfg.proxyRelay ? `Proxy ON (Relay: ${cfg.proxyRelay})` : "Proxy ON (Web Tok Built-in)")
-      : "Proxy OFF (Direct)";
+    const modeLabel = {
+      builtin: "Web Tok Built-in",
+      corsproxy: "CorsProxy",
+      allorigins: "AllOrigins",
+      codetabs: "CodeTabs",
+      relay: cfg.proxyRelay ? `Relay: ${cfg.proxyRelay}` : "Custom Relay"
+    }[cfg.proxyMode || "builtin"] || "Web Tok Built-in";
+    btn.title = cfg.proxyEnabled ? `Proxy ON (${modeLabel})` : "Proxy OFF (Direct)";
   }
 
   function openProxyRelayModal() {
     const curRelay = cfg.proxyRelay || "";
+    const curMode = cfg.proxyMode || "builtin";
     const dlg = document.createElement("div");
     dlg.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px";
     dlg.innerHTML = `
@@ -825,9 +869,15 @@
           <button type="button" id="pxClose" style="background:none;border:0;color:inherit;font-size:18px;cursor:pointer">✕</button>
         </div>
         <div style="font-size:12.5px;opacity:.8;line-height:1.45">
-          <b>Built-in Proxy:</b> Routes external sites through Web Tok's server so school extensions like Linewize only see <code>webtok.onrender.com</code>.<br>
-          <b>Optional Spare Chromebook Relay:</b> If you have a spare Chromebook at home running a tunnel (e.g. Cloudflare Tunnel), paste its URL below so Web Tok routes traffic through your home IP. Leave blank to use Web Tok's built-in proxy.
+          <b>Auto Web Tok Proxy:</b> Routes external sites through Web Tok so school extensions like Linewize only see <code>webtok.onrender.com</code>. If one proxy fails, Web Tok automatically tries backup proxies.
         </div>
+        <select id="pxModeSel" style="width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:var(--bg,#121016);color:inherit;font:inherit">
+          <option value="builtin" ${curMode === "builtin" ? "selected" : ""}>Web Tok Built-in (Auto + Fallbacks)</option>
+          <option value="corsproxy" ${curMode === "corsproxy" ? "selected" : ""}>Backup Proxy 1 (CorsProxy)</option>
+          <option value="allorigins" ${curMode === "allorigins" ? "selected" : ""}>Backup Proxy 2 (AllOrigins)</option>
+          <option value="codetabs" ${curMode === "codetabs" ? "selected" : ""}>Backup Proxy 3 (CodeTabs)</option>
+          <option value="relay" ${curMode === "relay" ? "selected" : ""}>Spare Chromebook / Custom Relay</option>
+        </select>
         <input type="url" id="pxRelayIn" value="${curRelay.replace(/"/g, "&quot;")}" placeholder="Optional Relay URL (e.g. https://xxxx.trycloudflare.com)" style="width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:var(--bg,#121016);color:inherit;font:inherit">
         <details style="font-size:12px;opacity:.85;background:rgba(255,255,255,.05);padding:10px;border-radius:12px">
           <summary style="cursor:pointer;font-weight:700">How to run a relay on your spare Chromebook (Node.js)</summary>
@@ -843,18 +893,22 @@
     dlg.querySelector("#pxClose").onclick = () => dlg.remove();
     dlg.onclick = e => { if (e.target === dlg) dlg.remove(); };
     dlg.querySelector("#pxClear").onclick = () => {
+      cfg.proxyMode = "builtin";
       cfg.proxyRelay = "";
       cfg.proxyEnabled = true;
       saveCfg(cfg);
       updateProxyBtnUI();
+      paintSettingsWindow();
       dlg.remove();
       syncActiveTabView();
     };
     dlg.querySelector("#pxSave").onclick = () => {
+      cfg.proxyMode = dlg.querySelector("#pxModeSel").value || "builtin";
       cfg.proxyRelay = dlg.querySelector("#pxRelayIn").value.trim().replace(/\/+$/, "");
       cfg.proxyEnabled = true;
       saveCfg(cfg);
       updateProxyBtnUI();
+      paintSettingsWindow();
       dlg.remove();
       syncActiveTabView();
     };
@@ -1008,7 +1062,7 @@
     }
     if (!cfg.fakeBrowser) {
       curAppHref = val;
-      if (appFrame) appFrame.src = val;
+      if (appFrame) appFrame.src = toProxyUrl(val);
       return;
     }
     let tab = brTabs.find(t => t.id === activeTabId);
@@ -1080,7 +1134,8 @@
     if (wl) wl.src = app.logo || "/images/logo.png";
     const pop = root.querySelector("#pcAppPop");
     if (pop) pop.href = app.href;
-    if (appFrame && appFrame.getAttribute("src") !== app.href) appFrame.src = app.href;
+    const targetAppSrc = toProxyUrl(app.href);
+    if (appFrame && appFrame.getAttribute("src") !== targetAppSrc) appFrame.src = targetAppSrc;
     appWin?.classList.remove("hidden-win");
     syncActiveTabView();
     renderAppLists();
@@ -1165,6 +1220,11 @@
     root.querySelectorAll("#pcsStyleSeg button").forEach(b => b.classList.toggle("on", b.dataset.st === (cfg.style || "nocturnal")));
     root.querySelectorAll("#pcsFbSeg button").forEach(b => b.classList.toggle("on", b.dataset.fb === (cfg.fakeBrowser ? "on" : "off")));
     root.querySelectorAll("#pcsWbSeg button").forEach(b => b.classList.toggle("on", b.dataset.wb === (cfg.winBrowser || "edge")));
+    root.querySelectorAll("#pcsPxSeg button").forEach(b => b.classList.toggle("on", b.dataset.px === (cfg.proxyEnabled ? "on" : "off")));
+    const pxModeSel = root.querySelector("#pcsPxMode");
+    if (pxModeSel) pxModeSel.value = cfg.proxyMode || "builtin";
+    const pxRelayIn = root.querySelector("#pcsPxRelayIn");
+    if (pxRelayIn) pxRelayIn.value = cfg.proxyRelay || "";
     root.querySelectorAll("#w11WpThumbs [data-qwp]").forEach(b => b.classList.toggle("on", b.dataset.qwp === (cfg.wpMode || "default")));
 
     const wbWrap = root.querySelector("#pcsWinBrWrap");
@@ -1338,6 +1398,40 @@
     cfg.winBrowser = b.dataset.wb;
     saveCfg(cfg);
     renderAppLists();
+    syncActiveTabView();
+    paintSettingsWindow();
+  });
+  root.querySelector("#pcsPxSeg")?.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    cfg.proxyEnabled = b.dataset.px === "on";
+    saveCfg(cfg);
+    updateProxyBtnUI();
+    syncActiveTabView();
+    paintSettingsWindow();
+  });
+  root.querySelector("#pcsPxMode")?.addEventListener("change", e => {
+    cfg.proxyMode = e.target.value || "builtin";
+    cfg.proxyEnabled = true;
+    saveCfg(cfg);
+    updateProxyBtnUI();
+    syncActiveTabView();
+    paintSettingsWindow();
+  });
+  root.querySelector("#pcsPxSave")?.addEventListener("click", () => {
+    cfg.proxyRelay = (root.querySelector("#pcsPxRelayIn")?.value || "").trim().replace(/\/+$/, "");
+    if (cfg.proxyRelay && cfg.proxyMode === "builtin") cfg.proxyMode = "relay";
+    cfg.proxyEnabled = true;
+    saveCfg(cfg);
+    updateProxyBtnUI();
+    syncActiveTabView();
+    paintSettingsWindow();
+  });
+  root.querySelector("#pcsPxReset")?.addEventListener("click", () => {
+    cfg.proxyMode = "builtin";
+    cfg.proxyRelay = "";
+    cfg.proxyEnabled = true;
+    saveCfg(cfg);
+    updateProxyBtnUI();
     syncActiveTabView();
     paintSettingsWindow();
   });
