@@ -53,18 +53,24 @@ module.exports = function mountProxy({ app, limit }) {
         "Origin": target.origin,
         "Referer": target.toString()
       };
+      if (req.headers["x-requested-with"]) hdrs["X-Requested-With"] = String(req.headers["x-requested-with"]);
+      if (req.headers["x-csrf-token"]) hdrs["X-CSRF-Token"] = String(req.headers["x-csrf-token"]);
+
+      const method = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(req.method) ? req.method : "GET";
       const fetchOpts = {
-        method: req.method === "POST" ? "POST" : "GET",
+        method,
         headers: hdrs,
         redirect: "follow"
       };
-      if (req.method === "POST" && req.body !== undefined) {
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && req.body !== undefined) {
         const reqCt = String(req.headers["content-type"] || "");
         if (typeof req.body === "string") {
           fetchOpts.body = req.body;
+        } else if (Buffer.isBuffer(req.body)) {
+          fetchOpts.body = req.body;
         } else if (reqCt.includes("application/x-www-form-urlencoded")) {
           fetchOpts.body = new URLSearchParams(req.body).toString();
-        } else {
+        } else if (Object.keys(req.body || {}).length > 0) {
           fetchOpts.body = JSON.stringify(req.body);
         }
         if (reqCt) hdrs["Content-Type"] = reqCt;
@@ -199,13 +205,14 @@ module.exports = function mountProxy({ app, limit }) {
   const unwrap = u => {
     try {
       const s = String(u == null ? "" : u).trim();
+      if (!s) return s;
       if (s.includes("/api/pc/proxy?url=")) {
         const raw = s.split("url=")[1].split("&")[0];
         return decodeURIComponent(raw);
       }
       if (s.startsWith(OWN_ORIGIN + "/")) return new URL(s.slice(OWN_ORIGIN.length), BASE).toString();
-      return new URL(s, BASE).toString();
-    } catch { return BASE; }
+      return s;
+    } catch { return u; }
   };
   const px = u => {
     try {
@@ -214,48 +221,51 @@ module.exports = function mountProxy({ app, limit }) {
       if (s.includes("/api/pc/proxy?url=")) return s;
       if (s.startsWith(OWN_ORIGIN + "/")) s = s.slice(OWN_ORIGIN.length);
       const abs = new URL(s, BASE).toString();
-      if (!/^https?:\/\//i.test(abs)) return s;
+      if (!/^https?:\\/\\//i.test(abs)) return s;
       return "/api/pc/proxy?url=" + encodeURIComponent(abs) + MODE + RELAY;
     } catch { return u; }
   };
   const pxCss = txt => String(txt || "").replace(/url\\(\\s*(['"]?)([^)'"]+)\\1\\s*\\)/gi, (m, q, u) => "url(" + q + px(u) + q + ")");
   const pxSrcset = v => String(v || "").split(",").map(p => { const t = p.trim(); if (!t) return p; const a = t.split(/\\s+/); a[0] = px(a[0]); return a.join(" "); }).join(", ");
 
-  const wrapProp = (Proto, prop, fn) => {
+  const wrapProp = (Proto, prop, fn, unFn) => {
     try {
       const d = Proto && Object.getOwnPropertyDescriptor(Proto, prop);
       if (!d || !d.set || !d.get) return;
       Object.defineProperty(Proto, prop, {
         configurable: true,
         enumerable: d.enumerable,
-        get() { return d.get.call(this); },
+        get() {
+          const val = d.get.call(this);
+          return unFn && typeof val === "string" ? unFn(val) : val;
+        },
         set(v) { return d.set.call(this, typeof v === "string" ? fn(v) : v); }
       });
     } catch {}
   };
-  wrapProp(window.HTMLScriptElement?.prototype, "src", px);
-  wrapProp(window.HTMLLinkElement?.prototype, "href", px);
-  wrapProp(window.HTMLImageElement?.prototype, "src", px);
+  wrapProp(window.HTMLScriptElement?.prototype, "src", px, unwrap);
+  wrapProp(window.HTMLLinkElement?.prototype, "href", px, unwrap);
+  wrapProp(window.HTMLImageElement?.prototype, "src", px, unwrap);
   wrapProp(window.HTMLImageElement?.prototype, "srcset", pxSrcset);
-  wrapProp(window.HTMLSourceElement?.prototype, "src", px);
+  wrapProp(window.HTMLSourceElement?.prototype, "src", px, unwrap);
   wrapProp(window.HTMLSourceElement?.prototype, "srcset", pxSrcset);
-  wrapProp(window.HTMLIFrameElement?.prototype, "src", px);
-  wrapProp(window.HTMLMediaElement?.prototype, "src", px);
-  wrapProp(window.HTMLEmbedElement?.prototype, "src", px);
-  wrapProp(window.HTMLObjectElement?.prototype, "data", px);
-  wrapProp(window.HTMLFormElement?.prototype, "action", px);
-  wrapProp(window.HTMLAnchorElement?.prototype, "href", px);
+  wrapProp(window.HTMLIFrameElement?.prototype, "src", px, unwrap);
+  wrapProp(window.HTMLMediaElement?.prototype, "src", px, unwrap);
+  wrapProp(window.HTMLEmbedElement?.prototype, "src", px, unwrap);
+  wrapProp(window.HTMLObjectElement?.prototype, "data", px, unwrap);
+  wrapProp(window.HTMLFormElement?.prototype, "action", px, unwrap);
+  wrapProp(window.HTMLAnchorElement?.prototype, "href", px, unwrap);
 
   const origPush = history.pushState.bind(history);
   const origReplace = history.replaceState.bind(history);
-  history.pushState = (st, t, u) => { try { if (u) BASE = unwrap(u); return origPush(st, t, u ? px(u) : u); } catch {} };
-  history.replaceState = (st, t, u) => { try { if (u) BASE = unwrap(u); return origReplace(st, t, u ? px(u) : u); } catch {} };
+  history.pushState = (st, t, u) => { try { if (u) BASE = new URL(unwrap(u), BASE).toString(); return origPush(st, t, u ? px(u) : u); } catch {} };
+  history.replaceState = (st, t, u) => { try { if (u) BASE = new URL(unwrap(u), BASE).toString(); return origReplace(st, t, u ? px(u) : u); } catch {} };
   if (window.navigation && window.navigation.addEventListener) {
     window.navigation.addEventListener("navigate", e => {
       try {
         const dest = e.destination && e.destination.url;
-        if (!dest || dest.includes("/api/pc/proxy?url=") || dest.startsWith("about:") || dest.startsWith("javascript:") || dest.startsWith("blob:") || dest.startsWith("data:")) return;
-        if (e.navigationType === "reload") return;
+        if (!dest || e.destination.sameDocument || e.hashChange || e.navigationType === "reload") return;
+        if (dest.includes("/api/pc/proxy?url=") || dest.startsWith("about:") || dest.startsWith("javascript:") || dest.startsWith("blob:") || dest.startsWith("data:")) return;
         e.preventDefault();
         location.href = px(dest);
       } catch {}
@@ -312,15 +322,17 @@ module.exports = function mountProxy({ app, limit }) {
   };
 
   document.addEventListener("click", e => {
+    if (e.defaultPrevented) return;
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
     const h = a.getAttribute("href");
     if (!h || h.startsWith("#") || h.startsWith("javascript:")) return;
     e.preventDefault();
     location.href = px(h);
-  }, true);
+  }, false);
 
   document.addEventListener("submit", e => {
+    if (e.defaultPrevented) return;
     const f = e.target;
     if (!f || f.tagName !== "FORM") return;
     const act = f.getAttribute("action") || BASE;
@@ -336,17 +348,27 @@ module.exports = function mountProxy({ app, limit }) {
     } else {
       f.setAttribute("action", px(act));
     }
-  }, true);
+  }, false);
 })();
 </script>`;
+        // Mask <script>...</script> bodies so HTML attribute regexes never corrupt inline JS strings
+        const scripts = [];
+        html = html.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (m, open, body, close) => {
+          const cleanOpen = open
+            .replace(/\s+(?:integrity|crossorigin|nonce)=([\"'])[^\"']*\1/gi, "")
+            .replace(/\bsrc=([\"'])([^\"']+)\1/gi, (sm, q, u) => `src=${q}${mkProxy(u)}${q}`);
+          const idx = scripts.push(`${cleanOpen}${rewriteJs(body)}${close}`) - 1;
+          return `<!--WT_SCRIPT_${idx}-->`;
+        });
         html = html.replace(/<base\b[^>]*>/gi, "");
         html = html.replace(/(<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*?url=)([^"';\s>]+)/gi, (m, pre, u) => `${pre}${mkProxy(u)}`);
         html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
-        html = html.replace(/\s+(?:integrity|crossorigin|nonce)=(["'])[^"']*\1/gi, "");
+        html = html.replace(/\s+(?:integrity|crossorigin|nonce)=([\"'])[^\"']*\1/gi, "");
         html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (m, open, body, close) => `${open}${rewriteCss(body)}${close}`);
-        html = html.replace(/\sstyle=(["'])([\s\S]*?)\1/gi, (m, q, val) => ` style=${q}${rewriteCss(val)}${q}`);
-        html = html.replace(/\ssrcset=(["'])([^"']+)\1/gi, (m, q, val) => ` srcset=${q}${rewriteSrcset(val)}${q}`);
-        html = html.replace(/\b(src|href|action|poster|data-src|formaction)=(["'])([^"']+)\2/gi, (m, attr, q, u) => `${attr}=${q}${mkProxy(u)}${q}`);
+        html = html.replace(/\sstyle=([\"'])([\s\S]*?)\1/gi, (m, q, val) => ` style=${q}${rewriteCss(val)}${q}`);
+        html = html.replace(/\ssrcset=([\"'])([^\"']+)\1/gi, (m, q, val) => ` srcset=${q}${rewriteSrcset(val)}${q}`);
+        html = html.replace(/\b(src|href|action|poster|data-src|formaction)=([\"'])([^\"']+)\2/gi, (m, attr, q, u) => `${attr}=${q}${mkProxy(u)}${q}`);
+        html = html.replace(/<!--WT_SCRIPT_(\d+)-->/g, (m, i) => scripts[Number(i)] || "");
         if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, m => m + "\n" + hook);
         else html = hook + html;
         return res.send(html);
