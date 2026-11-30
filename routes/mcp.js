@@ -121,21 +121,22 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
   }));
 
   app.get("/oauth/authorize", async (req, res) => {
-    await ensure();
-    const clientId = String(req.query.client_id || "");
-    const redirectUri = String(req.query.redirect_uri || "");
-    const state = String(req.query.state || "");
-    const codeChallenge = String(req.query.code_challenge || "");
-    const codeChallengeMethod = String(req.query.code_challenge_method || "S256");
-    const scope = String(req.query.scope || "mcp:tools");
+    try {
+      await ensure();
+      const clientId = String(req.query.client_id || "");
+      const redirectUri = String(req.query.redirect_uri || "");
+      const state = String(req.query.state || "");
+      const codeChallenge = String(req.query.code_challenge || "");
+      const codeChallengeMethod = String(req.query.code_challenge_method || "S256");
+      const scope = String(req.query.scope || "mcp:tools");
 
-    const client = (await run("SELECT client_name, redirect_uris FROM mcp_oauth_clients WHERE client_id = ?", [clientId]))[0];
-    const allowed = client ? safeArr(client.redirect_uris) : [];
-    if (!client || !redirectUri || !allowed.includes(redirectUri)) {
-      return res.status(400).send("Invalid OAuth client_id or redirect_uri.");
-    }
-    const escH = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    res.type("html").send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      const client = (await run("SELECT client_name, redirect_uris FROM mcp_oauth_clients WHERE client_id = ?", [clientId]))[0];
+      const allowed = client ? safeArr(client.redirect_uris) : [];
+      if (!client || !redirectUri || !allowed.includes(redirectUri)) {
+        return res.status(400).send("Invalid OAuth client_id or redirect_uri.");
+      }
+      const escH = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      res.type("html").send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Authorize ${escH(client.client_name)} — Web Tok</title>
 <style>
   body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#141218;color:#e6e0e9;font-family:system-ui,-apple-system,sans-serif;padding:18px}
@@ -189,6 +190,9 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
     };
   </script>
 </body></html>`);
+    } catch (e) {
+      res.status(500).send("Server error: " + (e?.message || "unable to load authorization page"));
+    }
   });
 
   app.post("/oauth/authorize", limit(20, 600000), async (req, res) => {
@@ -289,8 +293,11 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
     const auth = String(req.headers.authorization || "");
     const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : String(req.headers["x-mcp-key"] || "").trim();
     const mcpKey = (process.env.MCP_API_KEY || "").trim();
-    if (mcpKey && bearer && bearer.length === mcpKey.length && crypto.timingSafeEqual(Buffer.from(bearer), Buffer.from(mcpKey))) {
-      return { ok: true, uid: NOTIF_ID };
+    if (mcpKey && bearer) {
+      const bA = Buffer.from(bearer), bB = Buffer.from(mcpKey);
+      if (bA.length === bB.length && crypto.timingSafeEqual(bA, bB)) {
+        return { ok: true, uid: NOTIF_ID };
+      }
     }
     if (bearer) {
       try {
@@ -352,22 +359,26 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
   }));
 
   app.get("/api/mcp", async (req, res) => {
-    const base = mcpBaseUrl(req);
-    const auth = await isMcpAuthorized(req);
-    if (!auth.ok) {
-      res.set("WWW-Authenticate", `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`);
-      return res.status(401).json({
-        error: "unauthorized",
-        oauth_protected_resource: `${base}/.well-known/oauth-protected-resource`
+    try {
+      const base = mcpBaseUrl(req);
+      const auth = await isMcpAuthorized(req);
+      if (!auth.ok) {
+        res.set("WWW-Authenticate", `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`);
+        return res.status(401).json({
+          error: "unauthorized",
+          oauth_protected_resource: `${base}/.well-known/oauth-protected-resource`
+        });
+      }
+      res.json({
+        name: "webtok-homemade-mcp",
+        version: "1.0.0",
+        protocol: "2024-11-05",
+        endpoint: `${base}/api/mcp`,
+        tools: ["send_announcement", "list_announcements", "get_site_stats", "list_support_tickets", "reply_support_ticket", "update_support_ticket_status"]
       });
+    } catch (e) {
+      res.status(500).json({ error: "server_error", error_description: e?.message || "Internal MCP error" });
     }
-    res.json({
-      name: "webtok-homemade-mcp",
-      version: "1.0.0",
-      protocol: "2024-11-05",
-      endpoint: `${base}/api/mcp`,
-      tools: ["send_announcement", "list_announcements", "get_site_stats", "list_support_tickets", "reply_support_ticket", "update_support_ticket_status"]
-    });
   });
 
   app.post("/api/mcp", async (req, res) => {
