@@ -2967,6 +2967,7 @@ Status: ${status}
 
 
 /* ---------- /computer Built-in Web Proxy (Auto-Fallback + Backup Proxies + Spare Chromebook Relay) ---------- */
+   require("./proxy")({ app, limit });
 
   /* ---------- Silent Video Sound Tracks (Webify, Web Tok Sounds, Deezer) ---------- */
   app.post("/api/videos/:id/attach-sound", wrap(async req => {
