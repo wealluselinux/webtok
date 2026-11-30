@@ -86,8 +86,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
       "CREATE INDEX IF NOT EXISTS idx_vsnd_user ON video_sounds(user_id)",
       "CREATE INDEX IF NOT EXISTS idx_tickets_user ON support_tickets(user_id, updated_at DESC)",
       "CREATE INDEX IF NOT EXISTS idx_ticket_replies ON support_replies(ticket_id, id)",
-      "CREATE TABLE IF NOT EXISTS user_e2ee_keys (user_id TEXT PRIMARY KEY, public_jwk TEXT NOT NULL, updated_at TEXT NOT NULL)",
-      "CREATE TABLE IF NOT EXISTS e2ee_group_keys (group_id TEXT NOT NULL, user_id TEXT NOT NULL, sender_id TEXT NOT NULL, wrapped_key TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (group_id, user_id))",
       "CREATE TABLE IF NOT EXISTS tiktok_auto_schedules (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tiktok_username TEXT NOT NULL, interval_minutes INTEGER NOT NULL DEFAULT 10, night_start_hour INTEGER NOT NULL DEFAULT 22, night_end_hour INTEGER NOT NULL DEFAULT 7, tz_offset_min INTEGER NOT NULL DEFAULT 300, enabled INTEGER NOT NULL DEFAULT 1, posted_urls TEXT NOT NULL DEFAULT '[]', last_run_at TEXT, last_status TEXT, created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS tiktok_auto_logs (id TEXT PRIMARY KEY, schedule_id TEXT, user_id TEXT NOT NULL, tiktok_username TEXT NOT NULL, status TEXT NOT NULL, details TEXT, video_id TEXT, created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS video_sound_tracks (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, audio_url TEXT NOT NULL, source TEXT NOT NULL, cover_url TEXT, updated_at TEXT NOT NULL)",
@@ -397,7 +395,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
         const chk = await app.locals.checkTextSafety(body.data.text, "Comment");
         if (!chk.safe) return deny(res, 403, `Comment blocked by safety filter: ${chk.reason}`);
       }
-      if (req.method === "POST" && req.path === "/db" && body.table === "messages" && body.op === "insert" && body.data?.body && !/^e2ee:v1:/i.test(String(body.data.body).trim()) && app.locals.checkTextSafety) {
+      if (req.method === "POST" && req.path === "/db" && body.table === "messages" && body.op === "insert" && body.data?.body && app.locals.checkTextSafety) {
         const chk = await app.locals.checkTextSafety(body.data.body, "Message");
         if (!chk.safe) return deny(res, 403, `Message blocked by safety filter: ${chk.reason}`);
       }
@@ -814,57 +812,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
 
   const { touchPresence, notifyNewMessageAndMentions, requireMember } = require("./groups")({ app, server, db, run, wrap, uidFrom, HttpError, nowIso, stateOf, SECRET, NOTIF_ID, AI_ID });
   const { needAdmin, log } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS });
-
-  /* ---------- End-to-End Encryption (E2EE) Public Keys ---------- */
-  app.post("/api/e2ee/key", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    await ensure();
-    const pub = typeof req.body?.publicJwk === "string" ? req.body.publicJwk : JSON.stringify(req.body?.publicJwk || {});
-    if (!pub || pub.length < 20 || pub.length > 2000) throw new HttpError(400, "Invalid public key");
-    await db.execute({
-      sql: "INSERT INTO user_e2ee_keys (user_id, public_jwk, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET public_jwk=excluded.public_jwk, updated_at=excluded.updated_at",
-      args: [uid, pub, nowIso()]
-    });
-    return { data: true, error: null };
-  }));
-
-  app.get("/api/e2ee/key/:userId", wrap(async req => {
-    await ensure();
-    const target = String(req.params.userId || "").trim();
-    const row = (await run("SELECT public_jwk, updated_at FROM user_e2ee_keys WHERE user_id = ?", [target]))[0];
-    return { data: row ? { publicJwk: JSON.parse(row.public_jwk), updated_at: row.updated_at } : null, error: null };
-  }));
-
-  app.post("/api/e2ee/group/:groupId/keys", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    await ensure();
-    const gid = String(req.params.groupId || "").trim();
-    await requireMember(gid, uid);
-    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
-    const ts = nowIso();
-    const stmts = entries.slice(0, 100).map(e => ({
-      sql: "INSERT INTO e2ee_group_keys (group_id, user_id, sender_id, wrapped_key, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id, user_id) DO UPDATE SET sender_id=excluded.sender_id, wrapped_key=excluded.wrapped_key, updated_at=excluded.updated_at",
-      args: [gid, String(e.userId), uid, String(e.wrappedKey).slice(0, 1000), ts]
-    }));
-    if (stmts.length) await db.batch(stmts, "write");
-    return { data: true, error: null };
-  }));
-
-  app.get("/api/e2ee/group/:groupId/key", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    await ensure();
-    const gid = String(req.params.groupId || "").trim();
-    await requireMember(gid, uid);
-    const row = (await run(
-      `SELECT g.sender_id, g.wrapped_key, k.public_jwk AS sender_pub
-       FROM e2ee_group_keys g LEFT JOIN user_e2ee_keys k ON k.user_id = g.sender_id
-       WHERE g.group_id = ? AND g.user_id = ?`,
-      [gid, uid]
-    ))[0];
-    if (!row) return { data: null, error: null };
-    return { data: { senderId: row.sender_id, wrappedKey: row.wrapped_key, senderPub: row.sender_pub ? JSON.parse(row.sender_pub) : null }, error: null };
-  }));
-
 
   require("./proxy")({ app, limit });
 

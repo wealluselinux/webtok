@@ -510,7 +510,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     await requireMember(gid, uid);
     const body = String(req.body?.body || "").trim();
     if (!body || body.length > 1000) throw new HttpError(400, "Message must be 1 to 1000 characters.");
-    if (app.locals.checkTextSafety && !/^e2ee:v1:/i.test(body)) {
+    if (app.locals.checkTextSafety) {
       const chk = await app.locals.checkTextSafety(body, "Message");
       if (!chk.safe) throw new HttpError(403, `Message blocked by safety filter: ${chk.reason}`);
     }
