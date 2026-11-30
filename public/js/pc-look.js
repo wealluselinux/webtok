@@ -672,6 +672,67 @@
     return fr;
   }
 
+  const SUGGESTED_SITE_CATS = [
+    {
+      title: "Entertainment",
+      sites: [
+        { name: "Netflix", url: "https://www.netflix.com", badge: "N", bg: "#e50914" },
+        { name: "YouTube", url: "https://www.youtube.com", badge: "▶", bg: "#ff0000" },
+        { name: "Twitch", url: "https://www.twitch.tv", badge: "Tw", bg: "#9146ff" },
+        { name: "Spotify", url: "https://open.spotify.com", badge: "♪", bg: "#1db954" },
+        { name: "Hulu", url: "https://www.hulu.com", badge: "hulu", bg: "#1ce783" },
+        { name: "Disney+", url: "https://www.disneyplus.com", badge: "D+", bg: "#113ccf" },
+        { name: "SoundCloud", url: "https://soundcloud.com", badge: "SC", bg: "#ff5500" }
+      ]
+    },
+    {
+      title: "Social Media",
+      sites: [
+        { name: "Facebook", url: "https://www.facebook.com", badge: "f", bg: "#1877f2" },
+        { name: "Instagram", url: "https://www.instagram.com", badge: "IG", bg: "linear-gradient(135deg,#f58529,#dd2a7b,#8134af)" },
+        { name: "X / Twitter", url: "https://x.com", badge: "𝕏", bg: "#111827" },
+        { name: "Reddit", url: "https://www.reddit.com", badge: "r/", bg: "#ff4500" },
+        { name: "TikTok", url: "https://www.tiktok.com", badge: "♪", bg: "#0f172a" },
+        { name: "Discord", url: "https://discord.com/app", badge: "Dc", bg: "#5865f2" },
+        { name: "Pinterest", url: "https://www.pinterest.com", badge: "P", bg: "#e60023" }
+      ]
+    },
+    {
+      title: "Games",
+      sites: [
+        { name: "Poki", url: "https://poki.com", badge: "Pk", bg: "#00b4d8" },
+        { name: "CrazyGames", url: "https://www.crazygames.com", badge: "CG", bg: "#6d28d9" },
+        { name: "Coolmath", url: "https://www.coolmathgames.com", badge: "CM", bg: "#f59e0b" },
+        { name: "Roblox", url: "https://www.roblox.com", badge: "Rb", bg: "#334155" },
+        { name: "Chess.com", url: "https://www.chess.com", badge: "♞", bg: "#5c8bb0" },
+        { name: "Neal.fun", url: "https://neal.fun", badge: "Nf", bg: "#10b981" },
+        { name: "2048", url: "https://play2048.co", badge: "2048", bg: "#eab308" }
+      ]
+    },
+    {
+      title: "AI",
+      sites: [
+        { name: "ChatGPT", url: "https://chatgpt.com", badge: "AI", bg: "#10a37f" },
+        { name: "Gemini", url: "https://gemini.google.com", badge: "✦", bg: "linear-gradient(135deg,#4285f4,#9b72cb)" },
+        { name: "Claude", url: "https://claude.ai", badge: "Cl", bg: "#d97757" },
+        { name: "Perplexity", url: "https://www.perplexity.ai", badge: "Px", bg: "#20808d" },
+        { name: "Poe", url: "https://poe.com", badge: "Poe", bg: "#6366f1" },
+        { name: "HuggingChat", url: "https://huggingface.co/chat", badge: "🤗", bg: "#f59e0b" }
+      ]
+    },
+    {
+      title: "Other Sites",
+      sites: [
+        { name: "Wikipedia", url: "https://en.wikipedia.org", badge: "W", bg: "#475569" },
+        { name: "GitHub", url: "https://github.com", badge: "GH", bg: "#24292f" },
+        { name: "Google", url: "https://www.google.com", badge: "G", bg: "#4285f4" },
+        { name: "Khan Academy", url: "https://www.khanacademy.org", badge: "KA", bg: "#14bf96" },
+        { name: "Archive.org", url: "https://archive.org", badge: "IA", bg: "#374151" },
+        { name: "Amazon", url: "https://www.amazon.com", badge: "a", bg: "#ff9900" }
+      ]
+    }
+  ];
+
   function renderNtp() {
     if (!brNtp) return;
     const brType = activeBrowserType();
@@ -713,16 +774,37 @@
         <span class="ms" style="font-size:20px;opacity:.65">search</span>
         <input type="text" id="pcNtpInput" placeholder="${placeholder}" spellcheck="false">
       </div>
-      ${showShort ? `<div class="ntp-grid">
-        ${apps.map(a => `
-          <button type="button" class="ntp-tile" data-app="${a.id}">
-            <div class="ntp-tile-ico">${iconMedia(a, 24)}</div>
-            <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name.replace(/</g, "&lt;")}</span>
-          </button>`).join("")}
-      </div>` : ""}`;
+      ${showShort ? `<div class="ntp-sections" style="margin-top:0">
+        <div class="ntp-sec">
+          <div class="ntp-sec-title" style="text-align:center">Installed Apps</div>
+          <div class="ntp-grid" style="margin:0 auto">
+            ${apps.map(a => `
+              <button type="button" class="ntp-tile" data-app="${a.id}">
+                <div class="ntp-tile-ico">${iconMedia(a, 24)}</div>
+                <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name.replace(/</g, "&lt;")}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+      </div>` : ""}
+      <div class="ntp-sections">
+        ${SUGGESTED_SITE_CATS.map(cat => `
+          <div class="ntp-sec">
+            <div class="ntp-sec-title">${cat.title}</div>
+            <div class="ntp-sug-grid">
+              ${cat.sites.map(s => `
+                <button type="button" class="ntp-sug-tile" data-sug-url="${s.url}">
+                  <div class="ntp-sug-ico" style="background:${s.bg}">${s.badge}</div>
+                  <span style="max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s.name}</span>
+                </button>`).join("")}
+            </div>
+          </div>`).join("")}
+      </div>`;
     brNtp.querySelector("#pcNtpInput")?.addEventListener("keydown", e => {
       if (e.key !== "Enter") return;
       navigateActiveTab(e.target.value);
+    });
+    brNtp.querySelectorAll("[data-sug-url]").forEach(btn => {
+      btn.addEventListener("click", () => navigateActiveTab(btn.dataset.sugUrl));
     });
     brNtp.querySelector("#wtNtpCustBtn")?.addEventListener("click", openWebTokBrowserCustomizeModal);
     brNtp.querySelector("#wtNtpLogsBtn")?.addEventListener("click", openProxyLogsModal);

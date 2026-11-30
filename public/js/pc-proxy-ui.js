@@ -53,6 +53,29 @@ window.WT_PC_PROXY_UI = function createPcProxyUi(ctx) {
     pxTermBody.scrollTop = pxTermBody.scrollHeight;
   }
 
+  function appendRetryProxyBtn() {
+    if (!pxTermBody || pxTermBody.querySelector(".pc-px-retry-btn")) return;
+    const order = ["builtin", "corsproxy", "allorigins", "codetabs"];
+    const cur = cfg.proxyMode || "builtin";
+    const nextMode = order[(order.indexOf(cur) + 1) % order.length];
+    const labels = { builtin: "Built-in", corsproxy: "CorsProxy", allorigins: "AllOrigins", codetabs: "CodeTabs" };
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pc-px-retry-btn";
+    btn.style.cssText = "margin-top:6px;padding:6px 10px;border-radius:7px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.15);color:#fde68a;font:inherit;font-size:11px;font-weight:700;cursor:pointer;align-self:flex-start";
+    btn.textContent = `Retry with ${labels[nextMode] || nextMode}`;
+    btn.onclick = () => {
+      cfg.proxyMode = nextMode;
+      cfg.proxyEnabled = true;
+      saveCfg(cfg);
+      updateProxyBtnUI();
+      paintSettingsWindow();
+      syncActiveTabView();
+    };
+    pxTermBody.appendChild(btn);
+    pxTermBody.scrollTop = pxTermBody.scrollHeight;
+  }
+
   function hideProxyTerminal() {
     clearTimeout(pxWaitTimer);
     clearTimeout(pxCheckTimer);
@@ -108,6 +131,7 @@ window.WT_PC_PROXY_UI = function createPcProxyUi(ctx) {
             pxLog(`! blank screen detected (no document body)`, "err");
             pxLog(`> try another Proxy Server in Settings or Spare Chromebook Relay`, "warn");
             recordProxyResult(rawUrl, lastUsedMode, false, "Blank screen (no body)", lastTraceList);
+            appendRetryProxyBtn();
             return;
           }
           const txt = (doc.body.innerText || "").trim();
@@ -116,6 +140,7 @@ window.WT_PC_PROXY_UI = function createPcProxyUi(ctx) {
             pxTerm?.classList.add("err");
             pxLog(`! upstream error — keeping log open`, "err");
             recordProxyResult(rawUrl, lastUsedMode, false, txt.slice(0, 60), lastTraceList);
+            appendRetryProxyBtn();
             return;
           }
           if (!txt.length && media === 0) {
@@ -123,6 +148,7 @@ window.WT_PC_PROXY_UI = function createPcProxyUi(ctx) {
             pxLog(`! blank / black screen detected (0 text, 0 elements)`, "err");
             pxLog(`> site may block proxy JS — try CorsProxy/AllOrigins or Spare Chromebook Relay in Settings`, "warn");
             recordProxyResult(rawUrl, lastUsedMode, false, "Blank / black screen", lastTraceList);
+            appendRetryProxyBtn();
             return;
           }
           const title = doc.title ? `"${doc.title.slice(0, 36)}"` : "page";
@@ -158,6 +184,7 @@ window.WT_PC_PROXY_UI = function createPcProxyUi(ctx) {
       pxTerm?.classList.add("show", "err");
       pxLog(`! ${d.message || "Proxy error"}`, "err");
       if (activeLogTarget) recordProxyResult(activeLogTarget, lastUsedMode, false, d.message || "Proxy error", lastTraceList);
+      appendRetryProxyBtn();
     }
   });
 

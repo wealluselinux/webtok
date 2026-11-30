@@ -118,7 +118,7 @@ window.WT_PC_CSS = `
     .pc-iframe-wrap{flex:1;min-height:0;background:#0e0d14;display:flex;position:relative}
     .pc-iframe{width:100%;height:100%;border:0;flex:1}
     .pc-iframe.hidden-frame{display:none!important}
-    .pc-br-ntp{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:28px;gap:24px;overflow-y:auto;text-align:center}
+    .pc-br-ntp{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:flex-start;padding:36px 24px 48px;gap:20px;overflow-y:auto;text-align:center}
     .pc-br-ntp.show{display:flex}
 
     .pc-br-ntp.ntp-chrome{background:#202124;color:#e8eaed}
@@ -137,6 +137,14 @@ window.WT_PC_CSS = `
     .ntp-tile:hover{transform:translateY(-2px);background:rgba(255,255,255,.2)}
     .ntp-tile-ico{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;overflow:hidden}
     .ntp-tile-ico img{width:26px;height:26px;object-fit:contain;border-radius:5px}
+    .ntp-sections{width:min(100%,860px);display:flex;flex-direction:column;gap:18px;margin-top:8px;text-align:left}
+    .ntp-sec{display:flex;flex-direction:column;gap:10px}
+    .ntp-sec-title{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.7px;opacity:.78;padding-left:4px}
+    .ntp-sug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}
+    .ntp-sug-tile{padding:11px 8px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.09);backdrop-filter:blur(8px);color:inherit;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:7px;transition:transform .14s,background .14s,border-color .14s;text-align:center}
+    .ntp-sug-tile:hover{transform:translateY(-2px);background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.22)}
+    .ntp-sug-ico{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.28)}
+
 
     .pc-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 16px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.07);color:inherit;text-decoration:none;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .12s}
     .pc-btn:hover{background:rgba(255,255,255,.13)}
