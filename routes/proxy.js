@@ -49,16 +49,25 @@ module.exports = function mountProxy({ app, limit }) {
       const hdrs = {
         "User-Agent": TT_UA,
         "Accept": req.headers.accept || "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9"
+        "Accept-Language": "en-US,en;q=0.9",
+        "Origin": target.origin,
+        "Referer": target.toString()
       };
       const fetchOpts = {
         method: req.method === "POST" ? "POST" : "GET",
         headers: hdrs,
         redirect: "follow"
       };
-      if (req.method === "POST" && req.body) {
-        fetchOpts.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
-        if (req.headers["content-type"]) hdrs["Content-Type"] = req.headers["content-type"];
+      if (req.method === "POST" && req.body !== undefined) {
+        const reqCt = String(req.headers["content-type"] || "");
+        if (typeof req.body === "string") {
+          fetchOpts.body = req.body;
+        } else if (reqCt.includes("application/x-www-form-urlencoded")) {
+          fetchOpts.body = new URLSearchParams(req.body).toString();
+        } else {
+          fetchOpts.body = JSON.stringify(req.body);
+        }
+        if (reqCt) hdrs["Content-Type"] = reqCt;
       }
 
       const candidates = reqMode === "relay" && relay
@@ -185,12 +194,25 @@ module.exports = function mountProxy({ app, limit }) {
   } catch {}
   const MODE = ${JSON.stringify(modeParam)};
   const RELAY = ${JSON.stringify(relayParam)};
-  const BASE = ${JSON.stringify(finalUrl)};
-  const px = u => {
+  let BASE = ${JSON.stringify(finalUrl)};
+  const OWN_ORIGIN = location.origin;
+  const unwrap = u => {
     try {
       const s = String(u == null ? "" : u).trim();
+      if (s.includes("/api/pc/proxy?url=")) {
+        const raw = s.split("url=")[1].split("&")[0];
+        return decodeURIComponent(raw);
+      }
+      if (s.startsWith(OWN_ORIGIN + "/")) return new URL(s.slice(OWN_ORIGIN.length), BASE).toString();
+      return new URL(s, BASE).toString();
+    } catch { return BASE; }
+  };
+  const px = u => {
+    try {
+      let s = String(u == null ? "" : u).trim();
       if (!s || s.startsWith("data:") || s.startsWith("blob:") || s.startsWith("javascript:") || s.startsWith("mailto:") || s.startsWith("tel:") || s.startsWith("#")) return s;
       if (s.includes("/api/pc/proxy?url=")) return s;
+      if (s.startsWith(OWN_ORIGIN + "/")) s = s.slice(OWN_ORIGIN.length);
       const abs = new URL(s, BASE).toString();
       if (!/^https?:\/\//i.test(abs)) return s;
       return "/api/pc/proxy?url=" + encodeURIComponent(abs) + MODE + RELAY;
@@ -226,8 +248,19 @@ module.exports = function mountProxy({ app, limit }) {
 
   const origPush = history.pushState.bind(history);
   const origReplace = history.replaceState.bind(history);
-  history.pushState = (st, t, u) => { try { return origPush(st, t, u ? px(u) : u); } catch {} };
-  history.replaceState = (st, t, u) => { try { return origReplace(st, t, u ? px(u) : u); } catch {} };
+  history.pushState = (st, t, u) => { try { if (u) BASE = unwrap(u); return origPush(st, t, u ? px(u) : u); } catch {} };
+  history.replaceState = (st, t, u) => { try { if (u) BASE = unwrap(u); return origReplace(st, t, u ? px(u) : u); } catch {} };
+  if (window.navigation && window.navigation.addEventListener) {
+    window.navigation.addEventListener("navigate", e => {
+      try {
+        const dest = e.destination && e.destination.url;
+        if (!dest || dest.includes("/api/pc/proxy?url=") || dest.startsWith("about:") || dest.startsWith("javascript:") || dest.startsWith("blob:") || dest.startsWith("data:")) return;
+        if (e.navigationType === "reload") return;
+        e.preventDefault();
+        location.href = px(dest);
+      } catch {}
+    });
+  }
 
   const origFetch = window.fetch;
   window.fetch = function(input, init) {
@@ -307,6 +340,7 @@ module.exports = function mountProxy({ app, limit }) {
 })();
 </script>`;
         html = html.replace(/<base\b[^>]*>/gi, "");
+        html = html.replace(/(<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*?url=)([^"';\s>]+)/gi, (m, pre, u) => `${pre}${mkProxy(u)}`);
         html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
         html = html.replace(/\s+(?:integrity|crossorigin|nonce)=(["'])[^"']*\1/gi, "");
         html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (m, open, body, close) => `${open}${rewriteCss(body)}${close}`);
