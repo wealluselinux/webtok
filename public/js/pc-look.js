@@ -1,4 +1,4 @@
-/* PC Look Mode (Windows 11 Dark Mode & Nocturnal Shell Hyprland + Quickshell) on /computer with Multi-Tab Fake Browser (Firefox / Edge / Chrome), OS-native Settings & Admin Panel */
+/* PC Look Mode (Windows 11 Dark Mode & Nocturnal Shell Hyprland + Quickshell) on /computer with Multi-Tab Fake Browser (Web Tok Browser / Firefox / Edge / Chrome), OS-native Settings & Admin Panel */
 (function initPcLook() {
   const page = document.body.dataset.page || "";
   function loadCfg() {
@@ -11,14 +11,20 @@
         wpMode: "default",
         customWp: "",
         fakeBrowser: false,
+        allBrowsers: false,
         winBrowser: "edge",
+        nocBrowser: "firefox",
         proxyEnabled: true,
         proxyMode: "builtin",
         proxyRelay: "",
+        wtBrWp: "",
+        wtBrPreset: "purple",
+        wtBrAccent: "#d0bcff",
+        wtBrShortcuts: true,
         ...JSON.parse(localStorage.getItem("wt_pc_look") || "{}")
       };
     } catch {
-      return { enabled: false, style: "nocturnal", light: false, glass: true, wpMode: "default", customWp: "", fakeBrowser: false, winBrowser: "edge", proxyEnabled: true, proxyMode: "builtin", proxyRelay: "" };
+      return { enabled: false, style: "nocturnal", light: false, glass: true, wpMode: "default", customWp: "", fakeBrowser: false, allBrowsers: false, winBrowser: "edge", nocBrowser: "firefox", proxyEnabled: true, proxyMode: "builtin", proxyRelay: "", wtBrWp: "", wtBrPreset: "purple", wtBrAccent: "#d0bcff", wtBrShortcuts: true };
     }
   }
   function saveCfg(next) {
@@ -50,10 +56,18 @@
   if (page !== "computer") return;
 
   const BROWSER_LOGOS = {
+    webtok: "/images/logo.png",
     firefox: "/images/firefox.svg",
     edge: "/images/edge.svg",
     chrome: "/images/chrome.svg"
   };
+  const BROWSER_NAMES = {
+    webtok: "Web Tok Browser",
+    firefox: "Firefox",
+    edge: "Microsoft Edge",
+    chrome: "Google Chrome"
+  };
+  let sessionBrowser = null;
 
   const BUILTIN_APPS = [
     { id: "webtok", name: "Web Tok", sub: "For You & Feed", logo: "/images/logo.png", href: "/scroll#fyp", color: "#60cdff" },
@@ -136,7 +150,7 @@
     .pc-wbtn:hover{background:rgba(255,255,255,.1)}
     .pc-wbtn.close:hover{background:#c42b1c;color:#fff}
 
-    /* Fake Browser Chrome (Chrome / Edge / Firefox) */
+    /* Fake Browser Chrome (Chrome / Edge / Firefox / Web Tok Browser) */
     .pc-br-head{display:none;flex-direction:column;flex:none;color:#f3f4f6}
     .pc-win.is-browser .pc-titlebar{display:none}
     .pc-win.is-browser .pc-br-head{display:flex}
@@ -189,6 +203,14 @@
     .pc-win.br-firefox .pc-br-omnibox{background:#1c1b22;border-radius:8px;border:1px solid rgba(255,255,255,.14)}
     .pc-win.br-firefox .pc-br-bms{background:#2b2a33}
 
+    /* Web Tok Browser (Purple Theme) */
+    .pc-win.br-webtok .pc-br-head{background:#160e26}
+    .pc-win.br-webtok .pc-br-tab{border-radius:10px 10px 0 0}
+    .pc-win.br-webtok .pc-br-tab.active{background:#2a1b47;border-top:2px solid var(--wt-br-accent,#d0bcff)}
+    .pc-win.br-webtok .pc-br-nav{background:#23163b}
+    .pc-win.br-webtok .pc-br-omnibox{background:#140c24;border:1px solid rgba(208,188,255,.32)}
+    .pc-win.br-webtok .pc-br-bms{background:#1c1230}
+
     /* Proxy Terminal Log (right side) */
     .pc-px-term{position:absolute;top:10px;right:10px;width:min(350px,44%);max-height:calc(100% - 20px);background:rgba(9,11,16,.93);backdrop-filter:blur(12px);border:1px solid rgba(96,205,255,.38);border-radius:10px;color:#e2e8f0;font-family:"JetBrains Mono","Fira Code",monospace;font-size:11px;line-height:1.45;display:none;flex-direction:column;z-index:15;box-shadow:0 12px 32px rgba(0,0,0,.6);overflow:hidden;transition:opacity .25s}
     .pc-px-term.show{display:flex;opacity:1}
@@ -210,6 +232,10 @@
     .pc-br-ntp.ntp-chrome{background:#202124;color:#e8eaed}
     .pc-br-ntp.ntp-edge{background:linear-gradient(180deg,#0f2942 0%,#124e66 55%,#0b1e2e 100%);color:#fff}
     .pc-br-ntp.ntp-firefox{background:radial-gradient(circle at 20% 20%,#4c1d95 0%,#2e1065 45%,#0f0720 100%);color:#f5f3ff}
+    .pc-br-ntp.ntp-webtok{background:radial-gradient(circle at 20% 20%,#5b21b6 0%,#2e1065 48%,#11091f 100%);color:#f3e8ff;background-size:cover;background-position:center}
+    .wt-ntp-bar{position:absolute;top:14px;right:14px;display:flex;gap:8px;z-index:2}
+    .wt-ntp-pill{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid rgba(208,188,255,.32);background:rgba(22,14,38,.72);backdrop-filter:blur(10px);color:#f3e8ff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+    .wt-ntp-pill:hover{background:rgba(42,27,71,.9)}
 
     .ntp-search{width:min(92%,540px);height:44px;border-radius:999px;background:#fff;color:#111827;display:flex;align-items:center;gap:10px;padding:0 16px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
     .ntp-chrome .ntp-search{background:#303134;color:#e8eaed;border:1px solid rgba(255,255,255,.12)}
@@ -361,32 +387,44 @@
   applyWallpaper();
 
   function activeBrowserType() {
-    return isNoc ? "firefox" : (cfg.winBrowser === "chrome" ? "chrome" : "edge");
+    if (sessionBrowser && BROWSER_LOGOS[sessionBrowser]) return sessionBrowser;
+    const picked = isNoc ? (cfg.nocBrowser || "firefox") : (cfg.winBrowser || "edge");
+    return BROWSER_LOGOS[picked] ? picked : (isNoc ? "firefox" : "edge");
   }
 
-  function getBrowserApp() {
-    const brType = activeBrowserType();
-    const brName = brType === "firefox" ? "Firefox" : (brType === "chrome" ? "Google Chrome" : "Microsoft Edge");
+  function makeBrowserShortcut(brType, idOverride = "fake_browser") {
+    const brName = BROWSER_NAMES[brType] || "Web Tok Browser";
     return {
-      id: "fake_browser",
+      id: idOverride,
       name: brName,
-      sub: "Web Browser",
+      sub: brType === "webtok" ? "Purple Proxy Browser" : "Web Browser",
       logo: BROWSER_LOGOS[brType],
-      color: "#60cdff",
+      color: brType === "webtok" ? "#d0bcff" : "#60cdff",
       action: () => {
         w11Start?.classList.remove("open");
         w11Fly?.classList.remove("open");
         settingsWin?.classList.add("hidden-win");
+        sessionBrowser = brType;
         if (!brTabs.length) {
-          openNewTab(BUILTIN_APPS[0]);
+          openNewTab(brType === "webtok" ? null : BUILTIN_APPS[0]);
         } else {
           appWin?.classList.remove("hidden-win");
           renderBrowserTabs();
           applyBrowserChrome();
+          renderNtp();
+          syncActiveTabView();
           renderAppLists();
         }
       }
     };
+  }
+
+  function getBrowserApp() {
+    return makeBrowserShortcut(activeBrowserType(), "fake_browser");
+  }
+
+  function allBrowserShortcuts() {
+    return ["webtok", "firefox", "edge", "chrome"].map(t => makeBrowserShortcut(t, "br_" + t));
   }
 
   function browserApps() {
@@ -408,7 +446,12 @@
   }
 
   function allApps() {
-    if (cfg.fakeBrowser) {
+    if (cfg.allBrowsers) {
+      return cfg.fakeBrowser
+        ? [...allBrowserShortcuts(), BUILTIN_APPS[1]]
+        : [...allBrowserShortcuts(), ...browserApps(), BUILTIN_APPS[1]];
+    }
+    if (cfg.fakeBrowser || sessionBrowser) {
       return [getBrowserApp(), BUILTIN_APPS[1]];
     }
     return [...browserApps(), BUILTIN_APPS[1]];
@@ -455,6 +498,7 @@
           </div>
           <div class="pc-br-rtools">
             <button type="button" class="pc-br-nbtn" id="pcBrProxyBtn" title="Toggle Web Tok Proxy (bypass blocks)" style="width:auto;padding:0 8px;gap:4px;font-size:11.5px;font-weight:700"><span class="ms" style="font-size:15px">vpn_lock</span><span>Proxy</span></button>
+            <button type="button" class="pc-br-nbtn" id="pcBrLogsBtn" title="Recent Proxy Logs &amp; Status" style="width:auto;padding:0 7px;gap:4px;font-size:11.5px;font-weight:700"><span class="ms" style="font-size:15px">receipt_long</span><span>Logs</span></button>
             <button type="button" class="pc-br-nbtn" id="pcBrProxyCfg" title="Configure Spare Chromebook / Custom Relay"><span class="ms" style="font-size:16px">tune</span></button>
             <a class="pc-br-nbtn" id="pcBrPop" href="/scroll#fyp" target="_blank" title="Open in real tab"><span class="ms" style="font-size:17px">open_in_new</span></a>
             <button type="button" class="pc-br-nbtn" id="pcBrNtpBtn" title="New Tab"><span class="ms" style="font-size:17px">add_box</span></button>
@@ -495,19 +539,26 @@
   const fakeBrowserCardHtml = `
     <div style="display:flex;flex-direction:column;gap:10px">
       <div class="pcs-lbl">Fake Browser</div>
-      <div style="font-size:12px;opacity:.78">Replaces Web Tok, your saved apps, and Admin Panel on the desktop with ${isNoc ? "Firefox" : "Microsoft Edge or Google Chrome"}, with multi-tab browsing and your apps pinned as bookmarks.</div>
+      <div style="font-size:12px;opacity:.78">Replaces Web Tok, your saved apps, and Admin Panel on the desktop with a multi-tab browser and your apps pinned as bookmarks.</div>
       <div class="pcs-seg" id="pcsFbSeg">
         <button type="button" data-fb="off">Off (Desktop Icons)</button>
-        <button type="button" data-fb="on">On (${isNoc ? "Firefox" : "Browser"})</button>
+        <button type="button" data-fb="on">On (Browser)</button>
       </div>
-      ${isNoc ? "" : `
-        <div id="pcsWinBrWrap" style="display:flex;flex-direction:column;gap:6px">
-          <div class="pcs-lbl">Windows 11 Browser Style</div>
-          <div class="pcs-seg" id="pcsWbSeg">
-            <button type="button" data-wb="edge">Microsoft Edge</button>
-            <button type="button" data-wb="chrome">Google Chrome</button>
-          </div>
-        </div>`}
+      <div id="pcsWinBrWrap" style="display:flex;flex-direction:column;gap:6px">
+        <div class="pcs-lbl">${isNoc ? "Default Browser (Nocturnal Shell)" : "Windows 11 Default Browser"}</div>
+        <div class="pcs-seg" id="pcsWbSeg" style="flex-wrap:wrap">
+          <button type="button" data-wb="webtok">Web Tok Browser</button>
+          <button type="button" data-wb="firefox">Firefox</button>
+          <button type="button" data-wb="edge">Edge</button>
+          <button type="button" data-wb="chrome">Chrome</button>
+        </div>
+      </div>
+      <div class="pcs-lbl" style="margin-top:4px">All Browsers on All Desktops</div>
+      <div style="font-size:12px;opacity:.78">Show Web Tok Browser, Firefox, Edge, and Chrome together on both Windows 11 and Nocturnal Shell desktops.</div>
+      <div class="pcs-seg" id="pcsAllBrSeg">
+        <button type="button" data-ab="off">Default Only</button>
+        <button type="button" data-ab="on">Show All Browsers</button>
+      </div>
     </div>`;
 
   const proxyCardHtml = `
@@ -852,6 +903,40 @@
   const pxTermTitle = root.querySelector("#pcPxTermTitle");
   const pxTermBody = root.querySelector("#pcPxTermBody");
   let pxWaitTimer = null, pxCheckTimer = null, pxHideTimer = null, pxStartMs = 0;
+  let lastTraceList = [], lastUsedMode = cfg.proxyMode || "builtin", activeLogTarget = "";
+
+  function loadProxyLogs() {
+    try { return JSON.parse(localStorage.getItem("wt_pc_proxy_logs") || "[]"); } catch { return []; }
+  }
+  function saveProxyLogs(arr) {
+    try { localStorage.setItem("wt_pc_proxy_logs", JSON.stringify(arr.slice(0, 35))); } catch {}
+  }
+  function loadProxyHealth() {
+    try { return JSON.parse(localStorage.getItem("wt_pc_proxy_health") || "{}"); } catch { return {}; }
+  }
+  function saveProxyHealth(obj) {
+    try { localStorage.setItem("wt_pc_proxy_health", JSON.stringify(obj)); } catch {}
+  }
+  function recordProxyResult(rawUrl, mode, ok, statusText, traceArr = []) {
+    if (!rawUrl) return;
+    let host = rawUrl;
+    try { host = new URL(rawUrl).hostname; } catch {}
+    const logs = loadProxyLogs();
+    logs.unshift({
+      ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      url: rawUrl,
+      host,
+      mode: mode || cfg.proxyMode || "builtin",
+      ok: !!ok,
+      statusText: String(statusText || (ok ? "Working" : "Failed")),
+      trace: Array.isArray(traceArr) ? traceArr.slice(0, 12) : []
+    });
+    saveProxyLogs(logs);
+    const h = loadProxyHealth();
+    const m = mode || cfg.proxyMode || "builtin";
+    h[m] = { ok: !!ok, ts: Date.now(), detail: String(statusText || "") };
+    saveProxyHealth(h);
+  }
 
   root.querySelector("#pcPxTermClose")?.addEventListener("click", () => {
     pxTerm?.classList.remove("show", "err");
@@ -883,6 +968,9 @@
       return;
     }
     pxStartMs = Date.now();
+    activeLogTarget = rawUrl;
+    lastTraceList = [];
+    lastUsedMode = cfg.proxyMode || "builtin";
     pxTermBody.innerHTML = "";
     pxTerm.classList.remove("err");
     pxTerm.classList.add("show");
@@ -918,6 +1006,7 @@
             pxTerm?.classList.add("err");
             pxLog(`! blank screen detected (no document body)`, "err");
             pxLog(`> try another Proxy Server in Settings or Spare Chromebook Relay`, "warn");
+            recordProxyResult(rawUrl, lastUsedMode, false, "Blank screen (no body)", lastTraceList);
             return;
           }
           const txt = (doc.body.innerText || "").trim();
@@ -925,16 +1014,19 @@
           if (/^(Proxy could not load|Empty response from|Proxy error)/i.test(txt)) {
             pxTerm?.classList.add("err");
             pxLog(`! upstream error — keeping log open`, "err");
+            recordProxyResult(rawUrl, lastUsedMode, false, txt.slice(0, 60), lastTraceList);
             return;
           }
           if (!txt.length && media === 0) {
             pxTerm?.classList.add("err");
             pxLog(`! blank / black screen detected (0 text, 0 elements)`, "err");
             pxLog(`> site may block proxy JS — try CorsProxy/AllOrigins or Spare Chromebook Relay in Settings`, "warn");
+            recordProxyResult(rawUrl, lastUsedMode, false, "Blank / black screen", lastTraceList);
             return;
           }
           const title = doc.title ? `"${doc.title.slice(0, 36)}"` : "page";
           pxLog(`✓ rendered ${title} (${txt.length} chars)`, "ok");
+          recordProxyResult(rawUrl, lastUsedMode, true, `Rendered ${title}`, lastTraceList);
           pxHideTimer = setTimeout(() => {
             if (pxTerm && !pxTerm.classList.contains("err")) {
               pxTerm.style.opacity = "0";
@@ -956,12 +1048,15 @@
     if (!d || typeof d !== "object") return;
     if (d.type === "wt-proxy-trace" && Array.isArray(d.trace)) {
       clearTimeout(pxWaitTimer);
+      lastTraceList = d.trace.slice();
+      if (d.usedMode) lastUsedMode = d.usedMode;
       d.trace.forEach(line => pxLog(String(line), line.includes("OK") ? "ok" : (line.includes("failed") || line.includes("timed out") ? "warn" : "info")));
     } else if (d.type === "wt-proxy-error") {
       clearTimeout(pxWaitTimer);
       clearTimeout(pxCheckTimer);
       pxTerm?.classList.add("show", "err");
       pxLog(`! ${d.message || "Proxy error"}`, "err");
+      if (activeLogTarget) recordProxyResult(activeLogTarget, lastUsedMode, false, d.message || "Proxy error", lastTraceList);
     }
   });
 
@@ -1049,6 +1144,172 @@
     };
   }
 
+  function openProxyLogsModal() {
+    const modeList = [
+      { id: "builtin", label: "Web Tok Built-in" },
+      { id: "corsproxy", label: "CorsProxy" },
+      { id: "allorigins", label: "AllOrigins" },
+      { id: "codetabs", label: "CodeTabs" },
+      { id: "relay", label: cfg.proxyRelay ? `Relay (${cfg.proxyRelay})` : "Custom Relay" }
+    ];
+    const dlg = document.createElement("div");
+    dlg.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
+    dlg.innerHTML = `
+      <div style="background:#181028;color:#f3e8ff;width:min(600px,95vw);max-height:86vh;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;border:1px solid rgba(208,188,255,.28);box-shadow:0 24px 60px rgba(0,0,0,.6);font-family:inherit;overflow:hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="display:flex;align-items:center;gap:8px">
+            <img src="/images/logo.png" width="22" height="22" style="border-radius:5px">
+            <b style="font-size:16px">Web Tok Browser · Proxy Logs &amp; Status</b>
+          </div>
+          <button type="button" id="plClose" style="background:none;border:0;color:inherit;font-size:18px;cursor:pointer">✕</button>
+        </div>
+        <div id="plHealth" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <div style="display:flex;gap:8px">
+            <button type="button" id="plTestAll" style="padding:7px 14px;border-radius:999px;border:0;background:#d0bcff;color:#1d1033;font:inherit;font-size:12px;font-weight:700;cursor:pointer">Test All Proxies</button>
+            <button type="button" id="plClear" style="padding:7px 14px;border-radius:999px;border:1px solid rgba(208,188,255,.25);background:transparent;color:inherit;font:inherit;font-size:12px;font-weight:600;cursor:pointer">Clear Logs</button>
+          </div>
+          <span id="plTestMsg" style="font-size:11.5px;opacity:.78"></span>
+        </div>
+        <div id="plList" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px"></div>
+      </div>`;
+    document.body.appendChild(dlg);
+
+    function paintLogsModal() {
+      const h = loadProxyHealth();
+      const hEl = dlg.querySelector("#plHealth");
+      if (hEl) {
+        hEl.innerHTML = modeList.map(m => {
+          const rec = h[m.id];
+          const badge = !rec
+            ? `<span style="color:#94a3b8">● Untested</span>`
+            : (rec.ok ? `<span style="color:#34d399">● Working</span>` : `<span style="color:#fb7185">● Failed</span>`);
+          return `<div style="background:rgba(255,255,255,.06);border:1px solid rgba(208,188,255,.15);border-radius:10px;padding:8px 10px;font-size:12px">
+            <div style="font-weight:700;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.label}</div>
+            <div>${badge}</div>
+          </div>`;
+        }).join("");
+      }
+      const logs = loadProxyLogs();
+      const lEl = dlg.querySelector("#plList");
+      if (lEl) {
+        if (!logs.length) {
+          lEl.innerHTML = `<div style="font-size:12.5px;opacity:.68;padding:16px;text-align:center">No recent proxy logs yet. Load a site or click <b>Test All Proxies</b>.</div>`;
+        } else {
+          lEl.innerHTML = logs.map(l => `
+            <div style="background:rgba(0,0,0,.28);border:1px solid ${l.ok ? "rgba(52,211,153,.28)" : "rgba(251,113,133,.35)"};border-radius:10px;padding:9px 11px;font-size:12px">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${String(l.host || l.url).replace(/</g, "&lt;")}</b>
+                <span style="flex:none;font-size:11px;font-weight:700;color:${l.ok ? "#34d399" : "#fb7185"}">${l.ok ? "WORKING" : "FAILED"} · ${String(l.mode || "builtin").toUpperCase()}</span>
+              </div>
+              <div style="font-size:11px;opacity:.75;margin-top:2px">${l.ts} — ${String(l.statusText || "").replace(/</g, "&lt;")}</div>
+              ${l.trace?.length ? `<div style="font-family:monospace;font-size:10.5px;opacity:.78;margin-top:5px;white-space:pre-wrap">${l.trace.map(t => String(t).replace(/</g, "&lt;")).join("\n")}</div>` : ""}
+            </div>`).join("");
+        }
+      }
+    }
+    paintLogsModal();
+
+    dlg.querySelector("#plClose").onclick = () => dlg.remove();
+    dlg.onclick = e => { if (e.target === dlg) dlg.remove(); };
+    dlg.querySelector("#plClear").onclick = () => {
+      saveProxyLogs([]);
+      saveProxyHealth({});
+      paintLogsModal();
+    };
+    dlg.querySelector("#plTestAll").onclick = async () => {
+      const btn = dlg.querySelector("#plTestAll");
+      const msg = dlg.querySelector("#plTestMsg");
+      btn.disabled = true;
+      msg.textContent = "Testing proxies...";
+      for (const m of modeList) {
+        if (m.id === "relay" && !cfg.proxyRelay) {
+          recordProxyResult("https://example.com", "relay", false, "No relay URL configured");
+          continue;
+        }
+        try {
+          const q = `/api/pc/proxy?url=${encodeURIComponent("https://example.com")}&mode=${encodeURIComponent(m.id)}${m.id === "relay" && cfg.proxyRelay ? "&relay=" + encodeURIComponent(cfg.proxyRelay) : ""}`;
+          const r = await fetch(q);
+          recordProxyResult("https://example.com", m.id, r.ok, r.ok ? `HTTP ${r.status} OK` : `HTTP ${r.status}`);
+        } catch (err) {
+          recordProxyResult("https://example.com", m.id, false, err?.message || "Failed");
+        }
+        paintLogsModal();
+      }
+      msg.textContent = "Done!";
+      btn.disabled = false;
+    };
+  }
+
+  function openWebTokBrowserCustomizeModal() {
+    const presets = [
+      { id: "purple", name: "Royal Purple", bg: "radial-gradient(circle at 20% 20%,#5b21b6 0%,#2e1065 48%,#11091f 100%)" },
+      { id: "orchid", name: "Neon Orchid", bg: "radial-gradient(circle at 80% 15%,#9333ea 0%,#3b0764 52%,#090414 100%)" },
+      { id: "midnight", name: "Midnight Violet", bg: "linear-gradient(145deg,#1e1b4b 0%,#311042 55%,#090714 100%)" },
+      { id: "desktop", name: "Match Desktop Wallpaper", bg: "" }
+    ];
+    const dlg = document.createElement("div");
+    dlg.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
+    dlg.innerHTML = `
+      <div style="background:#181028;color:#f3e8ff;width:min(480px,95vw);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;border:1px solid rgba(208,188,255,.28);box-shadow:0 24px 60px rgba(0,0,0,.6);font-family:inherit">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="display:flex;align-items:center;gap:8px">
+            <img src="/images/logo.png" width="22" height="22" style="border-radius:5px">
+            <b style="font-size:16px">Customize Web Tok Browser</b>
+          </div>
+          <button type="button" id="wtcClose" style="background:none;border:0;color:inherit;font-size:18px;cursor:pointer">✕</button>
+        </div>
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#d0bcff">New Tab Background Preset</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          ${presets.map(p => `<button type="button" data-wtpre="${p.id}" style="padding:9px 10px;border-radius:10px;border:1px solid ${(cfg.wtBrPreset || "purple") === p.id && !cfg.wtBrWp ? "#d0bcff" : "rgba(255,255,255,.14)"};background:${p.bg || "rgba(255,255,255,.08)"};color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer">${p.name}</button>`).join("")}
+        </div>
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#d0bcff">Custom Wallpaper Image URL</div>
+        <div style="display:flex;gap:8px">
+          <input type="url" id="wtcWpIn" value="${(cfg.wtBrWp || "").replace(/"/g, "&quot;")}" placeholder="https://example.com/wallpaper.jpg" style="flex:1;padding:9px 12px;border-radius:10px;border:1px solid rgba(208,188,255,.25);background:#100a1c;color:#fff;font:inherit;font-size:12.5px">
+          <button type="button" id="wtcWpSave" style="padding:9px 14px;border-radius:10px;border:0;background:#d0bcff;color:#1d1033;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer">Apply</button>
+        </div>
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#d0bcff">Accent Color</div>
+        <div style="display:flex;gap:8px">
+          ${["#d0bcff", "#a78bfa", "#f472b6", "#60cdff"].map(c => `<button type="button" data-wtacc="${c}" style="width:32px;height:32px;border-radius:50%;border:2px solid ${(cfg.wtBrAccent || "#d0bcff") === c ? "#fff" : "transparent"};background:${c};cursor:pointer"></button>`).join("")}
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
+          <input type="checkbox" id="wtcShort" ${cfg.wtBrShortcuts !== false ? "checked" : ""}> Show app shortcuts on New Tab page
+        </label>
+      </div>`;
+    document.body.appendChild(dlg);
+    dlg.querySelector("#wtcClose").onclick = () => dlg.remove();
+    dlg.onclick = e => { if (e.target === dlg) dlg.remove(); };
+    dlg.querySelectorAll("[data-wtpre]").forEach(b => {
+      b.onclick = () => {
+        cfg.wtBrPreset = b.dataset.wtpre;
+        cfg.wtBrWp = "";
+        saveCfg(cfg);
+        renderNtp();
+        dlg.remove();
+      };
+    });
+    dlg.querySelector("#wtcWpSave").onclick = () => {
+      cfg.wtBrWp = (dlg.querySelector("#wtcWpIn").value || "").trim();
+      saveCfg(cfg);
+      renderNtp();
+      dlg.remove();
+    };
+    dlg.querySelectorAll("[data-wtacc]").forEach(b => {
+      b.onclick = () => {
+        cfg.wtBrAccent = b.dataset.wtacc;
+        saveCfg(cfg);
+        applyBrowserChrome();
+        renderNtp();
+        dlg.remove();
+      };
+    });
+    dlg.querySelector("#wtcShort").onchange = e => {
+      cfg.wtBrShortcuts = !!e.target.checked;
+      saveCfg(cfg);
+      renderNtp();
+    };
+  }
+
   function ensureTabFrame(tab) {
     if (!frameHost || tab.isNewTab) return null;
     const targetSrc = toProxyUrl(tab.href);
@@ -1074,28 +1335,56 @@
     if (!brNtp) return;
     const brType = activeBrowserType();
     brNtp.className = "pc-br-ntp show ntp-" + brType;
+    brNtp.style.backgroundImage = "";
+    brNtp.style.background = "";
+    if (brType === "webtok") {
+      const presetMap = {
+        purple: "radial-gradient(circle at 20% 20%,#5b21b6 0%,#2e1065 48%,#11091f 100%)",
+        orchid: "radial-gradient(circle at 80% 15%,#9333ea 0%,#3b0764 52%,#090414 100%)",
+        midnight: "linear-gradient(145deg,#1e1b4b 0%,#311042 55%,#090714 100%)"
+      };
+      if (cfg.wtBrWp) {
+        brNtp.style.backgroundImage = `linear-gradient(rgba(17,9,31,.42),rgba(17,9,31,.58)),url("${cfg.wtBrWp.replace(/"/g, "%22")}")`;
+      } else if (cfg.wtBrPreset === "desktop") {
+        const dwp = root.style.backgroundImage;
+        if (dwp && dwp !== "none") brNtp.style.backgroundImage = `linear-gradient(rgba(17,9,31,.35),rgba(17,9,31,.55)),${dwp}`;
+      } else if (presetMap[cfg.wtBrPreset]) {
+        brNtp.style.background = presetMap[cfg.wtBrPreset];
+      }
+    }
     const brLogo = BROWSER_LOGOS[brType];
-    const placeholder = brType === "firefox"
-      ? "Search with Google or enter address"
-      : (brType === "edge" ? "Search the web or enter URL" : "Search Google or type a URL");
+    const placeholder = brType === "webtok"
+      ? "Search Google or enter a site (Web Tok Proxy)"
+      : (brType === "firefox"
+        ? "Search with Google or enter address"
+        : (brType === "edge" ? "Search the web or enter URL" : "Search Google or type a URL"));
     const apps = browserApps();
+    const showShort = brType !== "webtok" || cfg.wtBrShortcuts !== false;
     brNtp.innerHTML = `
-      <img src="${brLogo}" alt="" width="64" height="64" style="filter:drop-shadow(0 8px 20px rgba(0,0,0,.35))">
-      <div class="ntp-search">
+      ${brType === "webtok" ? `
+        <div class="wt-ntp-bar">
+          <button type="button" class="wt-ntp-pill" id="wtNtpLogsBtn"><span class="ms" style="font-size:15px">receipt_long</span>Proxy Logs</button>
+          <button type="button" class="wt-ntp-pill" id="wtNtpCustBtn"><span class="ms" style="font-size:15px">palette</span>Customize</button>
+        </div>` : ""}
+      <img src="${brLogo}" alt="" width="64" height="64" style="border-radius:14px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.35))">
+      ${brType === "webtok" ? `<div style="font-size:20px;font-weight:800;letter-spacing:-.3px;margin-top:-12px;color:${cfg.wtBrAccent || "#d0bcff"}">Web Tok Browser</div>` : ""}
+      <div class="ntp-search" style="${brType === "webtok" ? "background:rgba(22,14,38,.85);color:#f3e8ff;border:1px solid rgba(208,188,255,.35)" : ""}">
         <span class="ms" style="font-size:20px;opacity:.65">search</span>
         <input type="text" id="pcNtpInput" placeholder="${placeholder}" spellcheck="false">
       </div>
-      <div class="ntp-grid">
+      ${showShort ? `<div class="ntp-grid">
         ${apps.map(a => `
           <button type="button" class="ntp-tile" data-app="${a.id}">
             <div class="ntp-tile-ico">${iconMedia(a, 24)}</div>
             <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name.replace(/</g, "&lt;")}</span>
           </button>`).join("")}
-      </div>`;
+      </div>` : ""}`;
     brNtp.querySelector("#pcNtpInput")?.addEventListener("keydown", e => {
       if (e.key !== "Enter") return;
       navigateActiveTab(e.target.value);
     });
+    brNtp.querySelector("#wtNtpCustBtn")?.addEventListener("click", openWebTokBrowserCustomizeModal);
+    brNtp.querySelector("#wtNtpLogsBtn")?.addEventListener("click", openProxyLogsModal);
   }
 
   function renderBrowserTabs() {
@@ -1122,7 +1411,7 @@
   }
 
   function syncActiveTabView() {
-    if (!cfg.fakeBrowser) {
+    if (!cfg.fakeBrowser && !sessionBrowser) {
       brNtp?.classList.remove("show");
       frameHost?.querySelectorAll("iframe[data-tab-id]").forEach(f => f.classList.add("hidden-frame"));
       if (appFrame) appFrame.classList.remove("hidden-frame");
@@ -1200,7 +1489,7 @@
         ? "https://" + val
         : "https://www.google.com/search?q=" + encodeURIComponent(val);
     }
-    if (!cfg.fakeBrowser) {
+    if (!cfg.fakeBrowser && !sessionBrowser) {
       curAppHref = val;
       startProxyTerminal(val);
       if (appFrame) {
@@ -1222,9 +1511,10 @@
 
   function applyBrowserChrome() {
     if (!appWin) return;
-    appWin.classList.remove("is-browser", "br-firefox", "br-edge", "br-chrome");
+    appWin.classList.remove("is-browser", "br-webtok", "br-firefox", "br-edge", "br-chrome");
     const brType = activeBrowserType();
-    if (cfg.fakeBrowser) {
+    appWin.style.setProperty("--wt-br-accent", cfg.wtBrAccent || "#d0bcff");
+    if (cfg.fakeBrowser || sessionBrowser) {
       appWin.classList.add("is-browser", "br-" + brType);
     }
     const omniIco = root.querySelector("#pcBrOmniIcon");
@@ -1249,7 +1539,7 @@
     w11Fly?.classList.remove("open");
     settingsWin?.classList.add("hidden-win");
 
-    if (cfg.fakeBrowser) {
+    if (cfg.fakeBrowser || sessionBrowser) {
       const curTab = brTabs.find(t => t.id === activeTabId);
       if (curTab && curTab.isNewTab) {
         curTab.isNewTab = false;
@@ -1367,7 +1657,9 @@
     root.querySelectorAll("#pcsWpSeg button").forEach(b => b.classList.toggle("on", b.dataset.wp === (cfg.wpMode || "default")));
     root.querySelectorAll("#pcsStyleSeg button").forEach(b => b.classList.toggle("on", b.dataset.st === (cfg.style || "nocturnal")));
     root.querySelectorAll("#pcsFbSeg button").forEach(b => b.classList.toggle("on", b.dataset.fb === (cfg.fakeBrowser ? "on" : "off")));
-    root.querySelectorAll("#pcsWbSeg button").forEach(b => b.classList.toggle("on", b.dataset.wb === (cfg.winBrowser || "edge")));
+    const curBrChoice = isNoc ? (cfg.nocBrowser || "firefox") : (cfg.winBrowser || "edge");
+    root.querySelectorAll("#pcsWbSeg button").forEach(b => b.classList.toggle("on", b.dataset.wb === curBrChoice));
+    root.querySelectorAll("#pcsAllBrSeg button").forEach(b => b.classList.toggle("on", b.dataset.ab === (cfg.allBrowsers ? "on" : "off")));
     root.querySelectorAll("#pcsPxSeg button").forEach(b => b.classList.toggle("on", b.dataset.px === (cfg.proxyEnabled ? "on" : "off")));
     const pxModeSel = root.querySelector("#pcsPxMode");
     if (pxModeSel) pxModeSel.value = cfg.proxyMode || "builtin";
@@ -1376,7 +1668,7 @@
     root.querySelectorAll("#w11WpThumbs [data-qwp]").forEach(b => b.classList.toggle("on", b.dataset.qwp === (cfg.wpMode || "default")));
 
     const wbWrap = root.querySelector("#pcsWinBrWrap");
-    if (wbWrap) wbWrap.style.display = cfg.fakeBrowser ? "flex" : "none";
+    if (wbWrap) wbWrap.style.display = (cfg.fakeBrowser || cfg.allBrowsers) ? "flex" : "none";
     const nocFb = root.querySelector("#nocSetFbTog");
     if (nocFb) nocFb.classList.toggle("on", !!cfg.fakeBrowser);
 
@@ -1543,10 +1835,19 @@
   });
   root.querySelector("#pcsWbSeg")?.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    cfg.winBrowser = b.dataset.wb;
+    if (isNoc) cfg.nocBrowser = b.dataset.wb;
+    else cfg.winBrowser = b.dataset.wb;
+    sessionBrowser = null;
     saveCfg(cfg);
     renderAppLists();
     syncActiveTabView();
+    paintSettingsWindow();
+  });
+  root.querySelector("#pcsAllBrSeg")?.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    cfg.allBrowsers = b.dataset.ab === "on";
+    saveCfg(cfg);
+    renderAppLists();
     paintSettingsWindow();
   });
   root.querySelector("#pcsPxSeg")?.addEventListener("click", e => {
@@ -1671,7 +1972,7 @@
 
   // App Window & Fake Browser controls
   const activeFrame = () => {
-    if (cfg.fakeBrowser && activeTabId) return getTabFrame(activeTabId);
+    if ((cfg.fakeBrowser || sessionBrowser) && activeTabId) return getTabFrame(activeTabId);
     return appFrame;
   };
   const reloadApp = () => {
@@ -1686,6 +1987,7 @@
     frameHost?.querySelectorAll("iframe[data-tab-id]").forEach(f => f.remove());
     brTabs = [];
     activeTabId = null;
+    sessionBrowser = null;
     curAppHref = "";
     appWin?.classList.add("hidden-win");
     appWin?.classList.remove("max-win");
@@ -1707,6 +2009,7 @@
     syncActiveTabView();
   });
   root.querySelector("#pcBrProxyCfg")?.addEventListener("click", openProxyRelayModal);
+  root.querySelector("#pcBrLogsBtn")?.addEventListener("click", openProxyLogsModal);
   updateProxyBtnUI();
   root.querySelector("#pcBrBack")?.addEventListener("click", () => { try { activeFrame()?.contentWindow?.history.back(); } catch {} });
   root.querySelector("#pcBrFwd")?.addEventListener("click", () => { try { activeFrame()?.contentWindow?.history.forward(); } catch {} });
