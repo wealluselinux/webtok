@@ -134,6 +134,11 @@ module.exports = function mountCommunity({ app, db, run, wrap, uidFrom, HttpErro
         muted INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS video_shares (
+        video_id TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
       "CREATE INDEX IF NOT EXISTS idx_gchat_ch ON global_chat_messages(channel, created_at DESC)",
       "CREATE INDEX IF NOT EXISTS idx_gscores_g ON game_scores(game_id, score DESC)",
       "CREATE INDEX IF NOT EXISTS idx_cc_created ON community_creations(created_at DESC)"
@@ -497,22 +502,67 @@ module.exports = function mountCommunity({ app, db, run, wrap, uidFrom, HttpErro
     return { data: { toUsername: recipient.username, itemName: item.name }, error: null };
   }));
 
-  /* ---------- 6. Arcade Leaderboards ---------- */
+  /* ---------- 6. Arcade Leaderboards & Video Share Counts ---------- */
   app.get("/api/games/leaderboard", wrap(async req => {
     await ensureCommunityTables();
-    const gameId = String(req.query.gameId || "meteor_dodge").slice(0, 40);
-    const rows = await run(
-      `SELECT g.user_id, MAX(g.score) AS best_score, MAX(g.created_at) AS achieved_at,
-              p.username, p.display_name, p.avatar_url
-       FROM game_scores g
-       LEFT JOIN profiles p ON p.id = g.user_id
-       WHERE g.game_id = ?
-       GROUP BY g.user_id
-       ORDER BY best_score DESC
-       LIMIT 10`,
-      [gameId]
-    );
+    const rawId = String(req.query.gameId || "all").slice(0, 40);
+    const isAll = !rawId || rawId === "all";
+    const rows = isAll
+      ? await run(
+          `SELECT g.user_id, g.game_id, g.score AS best_score, g.created_at AS achieved_at,
+                  p.username, p.display_name, p.avatar_url
+           FROM game_scores g
+           LEFT JOIN profiles p ON p.id = g.user_id
+           INNER JOIN (
+             SELECT user_id, MAX(score) AS max_score
+             FROM game_scores
+             GROUP BY user_id
+           ) top ON top.user_id = g.user_id AND top.max_score = g.score
+           GROUP BY g.user_id
+           ORDER BY best_score DESC
+           LIMIT 15`
+        )
+      : await run(
+          `SELECT g.user_id, g.game_id, MAX(g.score) AS best_score, MAX(g.created_at) AS achieved_at,
+                  p.username, p.display_name, p.avatar_url
+           FROM game_scores g
+           LEFT JOIN profiles p ON p.id = g.user_id
+           WHERE g.game_id = ?
+           GROUP BY g.user_id
+           ORDER BY best_score DESC
+           LIMIT 10`,
+          [rawId]
+        );
     return { data: rows, error: null };
+  }));
+
+  app.get("/api/video-shares", wrap(async req => {
+    await ensureCommunityTables();
+    const ids = String(req.query.ids || "")
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean)
+      .slice(0, 100);
+    if (!ids.length) return { data: {}, error: null };
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = await run(`SELECT video_id, count FROM video_shares WHERE video_id IN (${placeholders})`, ids);
+    const map = {};
+    for (const r of rows) map[r.video_id] = Number(r.count || 0);
+    return { data: map, error: null };
+  }));
+
+  app.post("/api/videos/:id/share", wrap(async req => {
+    await ensureCommunityTables();
+    const vid = String(req.params.id || "").trim().slice(0, 120);
+    if (!vid) throw new HttpError(400, "Missing video id");
+    const ts = nowIso();
+    await db.execute({
+      sql: `INSERT INTO video_shares (video_id, count, updated_at) VALUES (?, 1, ?)
+            ON CONFLICT(video_id) DO UPDATE SET count = count + 1, updated_at = ?`,
+      args: [vid, ts, ts]
+    });
+    const row = (await run("SELECT count FROM video_shares WHERE video_id = ?", [vid]))[0];
+    return { data: { videoId: vid, count: Number(row?.count || 1) }, error: null };
   }));
 
   app.post("/api/games/score", wrap(async req => {

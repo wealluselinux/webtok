@@ -28,17 +28,21 @@ async function listVideos() {
   const userIds = [...new Set(vids.map(v => v.user_id))];
   const vidIds = vids.map(v => v.id);
 
-  const [profRes, likeRes, cmtRes, soundRes] = await Promise.all([
+  const [profRes, likeRes, cmtRes, soundRes, shareRes] = await Promise.all([
     sb.from("profiles").select("id, username, display_name").in("id", userIds),
     sb.from("likes").select("video_id, user_id").in("video_id", vidIds),
     sb.from("comments").select("video_id").in("video_id", vidIds),
     fetch("/api/video-sounds?ids=" + encodeURIComponent(vidIds.slice(0, 50).join(",")))
+      .then(r => r.json())
+      .catch(() => ({ data: {} })),
+    fetch("/api/video-shares?ids=" + encodeURIComponent(vidIds.slice(0, 100).join(",")))
       .then(r => r.json())
       .catch(() => ({ data: {} }))
   ]);
 
   const profMap = Object.fromEntries((profRes.data || []).map(p => [p.id, p]));
   const soundMap = soundRes?.data || {};
+  const shareMap = shareRes?.data || {};
   const likeCounts = {}, likedSet = new Set(), cmtCounts = {};
   (likeRes.data || []).forEach(l => {
     likeCounts[l.video_id] = (likeCounts[l.video_id] || 0) + 1;
@@ -61,6 +65,7 @@ async function listVideos() {
     username: profMap[v.user_id]?.username || null,
     likesCount: likeCounts[v.id] || 0,
     commentsCount: cmtCounts[v.id] || 0,
+    sharesCount: shareMap[v.id] || 0,
     likedByMe: likedSet.has(v.id)
   })));
 }
@@ -84,7 +89,7 @@ function toggleFeedSound() {
   });
 }
 
-async function openShareVideo(v) {
+async function openShareVideo(v, shareBtn) {
   requireLogin(async () => {
     let dlg = document.getElementById("wt-share-dlg");
     if (!dlg) {
@@ -92,7 +97,8 @@ async function openShareVideo(v) {
       dlg.id = "wt-share-dlg";
       document.body.appendChild(dlg);
     }
-    dlg.innerHTML = `<div class="dlg-head"><h2>Share video</h2><button type="button" class="btn icon" aria-label="Close" onclick="document.getElementById('wt-share-dlg').close()"><span class="ms">close</span></button></div>
+    const fmtShares = n => `${n} share${n === 1 ? "" : "s"}`;
+    dlg.innerHTML = `<div class="dlg-head"><h2>Share video <span id="shCountLbl" style="font-size:13px;font-weight:500;color:var(--muted)">· ${fmtShares(v.sharesCount || 0)}</span></h2><button type="button" class="btn icon" aria-label="Close" onclick="document.getElementById('wt-share-dlg').close()"><span class="ms">close</span></button></div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(v.name || "Web Tok")}</div>
       <input type="text" id="shNote" placeholder="Add a message or ask Web Tok AI…" maxlength="200">
       <div class="sh-list" id="shList"><div style="color:var(--muted);padding:12px;text-align:center">Loading…</div></div>
@@ -102,9 +108,24 @@ async function openShareVideo(v) {
       </div>`;
     dlg.showModal();
 
+    const bumpShare = async () => {
+      v.sharesCount = (v.sharesCount || 0) + 1;
+      if (shareBtn) { const sm = shareBtn.querySelector("small"); if (sm) sm.textContent = v.sharesCount; }
+      const lbl = $("shCountLbl"); if (lbl) lbl.textContent = `· ${fmtShares(v.sharesCount)}`;
+      try {
+        const r = await fetch(`/api/videos/${encodeURIComponent(v.id)}/share`, { method: "POST" });
+        const j = await r.json().catch(() => ({}));
+        if (typeof j?.data?.count === "number") {
+          v.sharesCount = j.data.count;
+          if (shareBtn) { const sm = shareBtn.querySelector("small"); if (sm) sm.textContent = v.sharesCount; }
+          if (lbl) lbl.textContent = `· ${fmtShares(v.sharesCount)}`;
+        }
+      } catch {}
+    };
+
     $("shCopy").onclick = async () => {
       const link = `${location.origin}/scroll#v=${encodeURIComponent(v.id)}`;
-      try { await navigator.clipboard.writeText(link); $("shCopy").innerHTML = '<span class="ms" style="font-size:18px">check</span>Copied!'; }
+      try { await navigator.clipboard.writeText(link); $("shCopy").innerHTML = '<span class="ms" style="font-size:18px">check</span>Copied!'; bumpShare(); }
       catch { if (window.wtAlert) await wtAlert({ title: "Video link", message: link }); }
     };
 
@@ -144,6 +165,7 @@ async function openShareVideo(v) {
             body: JSON.stringify({ body: buildPayload("What is this video about?") })
           });
           if (!r.ok) throw new Error();
+          bumpShare();
           dlg.close();
           location.href = "/messages#" + AI_BOT_ID;
         } catch {
@@ -170,6 +192,7 @@ async function openShareVideo(v) {
               });
               const j = await r.json().catch(() => ({}));
               if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
+              bumpShare();
               btn.textContent = "Sent"; btn.className = "btn sm";
             } catch {
               btn.disabled = false; btn.textContent = "Retry";
@@ -193,6 +216,7 @@ async function openShareVideo(v) {
             btn.disabled = true; btn.textContent = "Sending…";
             const { error } = await sb.from("messages").insert({ sender_id: user.id, recipient_id: f.id, body: buildPayload() });
             if (error) { btn.disabled = false; btn.textContent = "Retry"; return; }
+            bumpShare();
             btn.textContent = "Sent"; btn.className = "btn sm";
           };
           listEl.appendChild(row);
@@ -225,7 +249,7 @@ function slide(v) {
       ${followBtn(v)}
       <button class="fab ${v.likedByMe ? "on" : ""}" data-a="like" aria-label="Like"><span class="ms">favorite</span><small>${v.likesCount || 0}</small></button>
       <button class="fab" data-a="comment" aria-label="Comment"><span class="ms">chat_bubble</span><small>${v.commentsCount || 0}</small></button>
-      <button class="fab" data-a="share" aria-label="Share"><span class="ms">share</span><small>Share</small></button>
+      <button class="fab" data-a="share" aria-label="Share"><span class="ms">share</span><small>${v.sharesCount || 0}</small></button>
     </div>`;
   const player = s.querySelector(".player");
   const vid = s.querySelector("video");
@@ -320,7 +344,7 @@ function slide(v) {
       b.querySelector("small").textContent = v.likesCount;
     });
     if (b.dataset.a === "comment") openComments(v, b);
-    if (b.dataset.a === "share") openShareVideo(v);
+    if (b.dataset.a === "share") openShareVideo(v, b);
   };
   return s;
 }

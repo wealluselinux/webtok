@@ -636,6 +636,24 @@
 
   /* ---------- 6. /games Leaderboards & Community Creations Arcade ---------- */
   if (page === "games") {
+    const GAME_NAMES = {
+      all: "All Games",
+      snake: "Snake",
+      flappy: "Flappy Tok",
+      breaker: "Brick Breaker",
+      shooter: "Target Range",
+      whack: "Whack-a-Bot",
+      pong: "Pong Solo",
+      memory: "Memory Match",
+      simon: "Color Memory",
+      g2048: "2048",
+      dodge: "Meteor Dodge",
+      meteor_dodge: "Meteor Dodge",
+      "2048": "2048",
+      target_range: "Target Range",
+      whack_a_bot: "Whack-a-Bot",
+      pong_solo: "Pong Solo"
+    };
     const host = document.querySelector("main, .wrap, #app") || document.body;
     const panel = document.createElement("div");
     panel.style.cssText = "max-width:960px;margin:20px auto;padding:0 16px 80px;padding-left:calc(var(--sbw,0px) + 16px)";
@@ -643,16 +661,21 @@
       <div class="bu-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
           <b style="font-size:18px;display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:#fbbf24">leaderboard</span>Live Arcade Leaderboards</b>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <select id="lbGameSel" style="background:var(--surface);border:0;border-radius:999px;padding:8px 14px;color:inherit;font:inherit">
-              <option value="meteor_dodge">Meteor Dodge</option>
-              <option value="2048">2048</option>
-              <option value="target_range">Target Range</option>
-              <option value="whack_a_bot">Whack-a-Bot</option>
-              <option value="pong_solo">Pong Solo</option>
+              <option value="all">All Games (Overall)</option>
+              <option value="snake">Snake</option>
+              <option value="flappy">Flappy Tok</option>
+              <option value="breaker">Brick Breaker</option>
+              <option value="shooter">Target Range</option>
+              <option value="whack">Whack-a-Bot</option>
+              <option value="pong">Pong Solo</option>
+              <option value="memory">Memory Match</option>
+              <option value="simon">Color Memory</option>
+              <option value="g2048">2048</option>
+              <option value="dodge">Meteor Dodge</option>
             </select>
-            <input type="number" id="lbScoreIn" placeholder="Submit score" style="width:130px;background:var(--surface);border:0;border-radius:999px;padding:8px 14px;color:inherit;font:inherit">
-            <button type="button" class="btn primary sm" id="lbSubBtn">Submit (+15 PB)</button>
+            <button type="button" class="btn primary sm" id="lbSubBtn">Submit High Score (+15 PB)</button>
           </div>
         </div>
         <div id="lbRows" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -666,24 +689,46 @@
       </div>`;
     host.appendChild(panel);
 
+    function syncSubBtn() {
+      const gid = panel.querySelector("#lbGameSel").value;
+      const btn = panel.querySelector("#lbSubBtn");
+      if (gid === "all") {
+        btn.textContent = "Pick a Game to Submit";
+        return;
+      }
+      const hi = Number(localStorage.getItem("wt_hi_" + gid) || 0);
+      btn.textContent = `Submit ${GAME_NAMES[gid] || gid} (${hi.toLocaleString()})`;
+    }
+
     async function loadLb() {
       const gid = panel.querySelector("#lbGameSel").value;
+      syncSubBtn();
       try {
         const rows = await api("/api/games/leaderboard?gameId=" + encodeURIComponent(gid));
         panel.querySelector("#lbRows").innerHTML = rows.length
-          ? rows.map((r, i) => `<div style="display:flex;justify-content:space-between;padding:8px 12px;border-radius:12px;background:var(--surface);font-size:13px"><span>#${i + 1} · <b>${esc(r.display_name || "@" + (r.username || "player"))}</b></span><b>${Number(r.best_score).toLocaleString()}</b></div>`).join("")
+          ? rows.map((r, i) => {
+              const gName = GAME_NAMES[r.game_id] || r.game_id || GAME_NAMES[gid] || "Arcade";
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--surface);font-size:13px"><span>#${i + 1} · <b>${esc(r.display_name || "@" + (r.username || "player"))}</b> <span style="opacity:.7">· ${esc(gName)}</span></span><b>${Number(r.best_score).toLocaleString()}</b></div>`;
+            }).join("")
           : `<div style="font-size:13px;opacity:.7">No scores yet for this game. Be the first!</div>`;
       } catch {}
     }
     panel.querySelector("#lbGameSel").onchange = loadLb;
     panel.querySelector("#lbSubBtn").onclick = async () => {
       const gameId = panel.querySelector("#lbGameSel").value;
-      const score = Number(panel.querySelector("#lbScoreIn").value || 0);
+      if (gameId === "all") {
+        alert("Select the specific game you played from the dropdown to submit your high score!");
+        return;
+      }
+      const score = Number(localStorage.getItem("wt_hi_" + gameId) || 0);
+      if (score <= 0) {
+        alert(`No high score found for ${GAME_NAMES[gameId] || gameId} yet! Play it first to set a high score.`);
+        return;
+      }
       try {
         const res = await api("/api/games/score", { method: "POST", body: JSON.stringify({ gameId, score }) });
-        panel.querySelector("#lbScoreIn").value = "";
         loadLb();
-        if (res.bonusCoins) alert(`New Personal Best! +${res.bonusCoins} Tok Coins!`);
+        if (res.bonusCoins) alert(`New Personal Best in ${GAME_NAMES[gameId] || gameId}! +${res.bonusCoins} Tok Coins!`);
       } catch (e) { alert(e.message); }
     };
     loadLb();

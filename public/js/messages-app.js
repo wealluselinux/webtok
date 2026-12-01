@@ -53,6 +53,8 @@ function renderBubbleBody(d, text) {
 
 function bubble(m, showSender=false){
   if(m.id!=null && $("msgs")?.querySelector(`[data-mid="${CSS.escape(String(m.id))}"]`)) return null;
+  const raw=(m.body||"").trim();
+  if(raw.startsWith("e2ee:v1:")) return null;
   const wrap=document.createElement("div");
   wrap.className="m-wrap"+(m.sender_id===me?" me":"");
   if(m.id!=null) wrap.dataset.mid=String(m.id);
@@ -63,12 +65,7 @@ function bubble(m, showSender=false){
     wrap.appendChild(sn);
   }
   const d=document.createElement("div");d.className="m";
-  const raw=(m.body||"").trim();
-  if(raw.startsWith("e2ee:v1:")){
-    d.textContent="[Older encrypted message]";
-  } else {
-    renderBubbleBody(d,m.body);
-  }
+  renderBubbleBody(d,m.body);
   wrap.appendChild(d);
   if(m.sender_id===me && cur && !cur.isAi && !cur.isNotif){
     const rc=document.createElement("div");
