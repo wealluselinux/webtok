@@ -8,10 +8,6 @@
   const st = document.createElement("style");
   st.id = "wt-big-update-css";
   st.textContent = `
-    #wt-bu-fab{position:fixed;right:16px;top:14px;z-index:8800;display:flex;align-items:center;gap:8px}
-    @media(max-width:800px){#wt-bu-fab{top:10px;right:10px}}
-    .wt-bu-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:var(--card,#211f26);color:var(--text,#fff);font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:transform .15s,background .15s}
-    .wt-bu-pill:hover{transform:translateY(-1px);background:var(--surface,#2b2930)}
     .wt-gc-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,rgba(255,255,255,.55));padding:14px 16px 6px}
     .wt-gc-row{display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;border:0;background:transparent;color:var(--text,#fff);font:inherit;text-align:left;width:100%;border-radius:14px;transition:background .15s}
     .wt-gc-row:hover{background:rgba(255,255,255,.06)}
@@ -347,7 +343,7 @@
     try {
       const q = await api("/api/quests/me");
       const badge = document.getElementById("wtStreakBadge");
-      if (badge) badge.textContent = `🔥 ${q.streak}d`;
+      if (badge) badge.textContent = `${q.streak}d · ${q.xp} XP`;
       dlg.innerHTML = `
         <div class="gc-head">
           <b style="font-size:18px;display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:#fbbf24">local_fire_department</span>Daily Streak: ${q.streak} Day${q.streak === 1 ? "" : "s"} · ${q.xp} XP</b>
@@ -400,7 +396,7 @@
     }
   }
 
-  /* ---------- 3. Top Streak Pill + Sidebar Link + /messages Announcements/Assistant Entry ---------- */
+  /* ---------- 3. Sidebar Streak/Quests & Chat Room + /messages Entry ---------- */
   function injectMessagesRoom() {
     if (page !== "messages" || document.getElementById("wtMsgGlobalRow")) return;
     // Find the thread list container where ANNOUNCEMENTS / ASSISTANT live
@@ -438,14 +434,6 @@
   }
 
   function injectLaunchers() {
-    if (!document.getElementById("wt-bu-fab")) {
-      const fab = document.createElement("div");
-      fab.id = "wt-bu-fab";
-      fab.innerHTML = `<button type="button" class="wt-bu-pill" id="wtStreakBtn"><span id="wtStreakBadge">🔥 Quests</span></button>`;
-      document.body.appendChild(fab);
-      fab.querySelector("#wtStreakBtn").onclick = () => openQuestsModal();
-    }
-
     const sbNav = document.getElementById("sb");
     if (sbNav && !document.getElementById("sb-global-chat")) {
       const btn = document.createElement("button");
@@ -457,6 +445,21 @@
       const msgLink = sbNav.querySelector('[data-id="messages"]');
       if (msgLink) sbNav.insertBefore(btn, msgLink.nextSibling);
       else sbNav.appendChild(btn);
+    }
+
+    if (sbNav && !document.getElementById("wtStreakBtn")) {
+      const qBtn = document.createElement("button");
+      qBtn.type = "button";
+      qBtn.className = "it";
+      qBtn.id = "wtStreakBtn";
+      qBtn.title = "Daily Streak & Quests";
+      qBtn.innerHTML = `<span class="ms fill" style="color:#fbbf24">local_fire_department</span><span class="lbl" id="wtStreakBadge">Quests</span>`;
+      qBtn.onclick = () => openQuestsModal();
+      const chatBtn = document.getElementById("sb-global-chat");
+      const moreBtn = document.getElementById("sbmore");
+      if (chatBtn) sbNav.insertBefore(qBtn, chatBtn.nextSibling);
+      else if (moreBtn) sbNav.insertBefore(qBtn, moreBtn);
+      else sbNav.appendChild(qBtn);
     }
 
     injectMessagesRoom();
@@ -477,7 +480,7 @@
   }
   api("/api/quests/me").then(q => {
     const badge = document.getElementById("wtStreakBadge");
-    if (badge && q?.streak) badge.textContent = `🔥 ${q.streak}d · ${q.xp} XP`;
+    if (badge && q?.streak) badge.textContent = `${q.streak}d · ${q.xp} XP`;
   }).catch(() => {});
 
   /* ---------- 4. /scroll Watch Party + Like Quest Tracker ---------- */
