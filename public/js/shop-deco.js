@@ -70,43 +70,241 @@
   else wireMoreMenu();
   setTimeout(wireMoreMenu, 250);
 
-  // 2. Admin / Owner Tok Coins self-grant UI on /admin
-  if ((document.body.dataset.page || "") === "admin") {
-    const app = document.getElementById("app") || document.body;
-    const card = document.createElement("div");
-    card.className = "card";
-    card.style.cssText = "margin:16px 0;padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px";
-    card.innerHTML = `
-      <b style="font-size:17px;display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:var(--primary)">monetization_on</span>Grant Tok Coins (Admin / Owner)</b>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Amount (e.g. 500)" style="flex:1;min-width:160px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
-        <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
-      </div>
-      <div id="admCoinHint" style="font-size:13px"></div>`;
-    app.insertBefore(card, app.firstChild);
-    card.querySelector("#admCoinBtn").onclick = async () => {
-      const amt = Number(card.querySelector("#admCoinAmt").value || 0);
-      const hint = card.querySelector("#admCoinHint");
+  // 2. Admin / Owner Tok Coins self-grant + Owner Economy Reset & Admin Removal UI on /admin
+  const isAdminPage = location.pathname === "/admin" || location.pathname === "/admin/" || (document.body.dataset.page || "") === "admin";
+  if (isAdminPage) {
+    async function getAdminToken() {
+      const client = window.sb || (window.supabase?.createClient && window.WT_CONFIG
+        ? window.supabase.createClient(WT_CONFIG.SUPABASE_URL, WT_CONFIG.SUPABASE_ANON_KEY)
+        : (window.supabase?.createClient ? window.supabase.createClient() : null));
+      return client ? (await client.auth.getSession())?.data?.session?.access_token : null;
+    }
+
+    async function mountAdminTools() {
+      if (document.getElementById("wtAdminCoinsCard")) return;
+      const app = document.getElementById("app") || document.body;
+      const tok = await getAdminToken().catch(() => null);
+      if (!tok) return;
+
+      let role = null;
       try {
-        const client = window.sb || (window.supabase?.createClient ? window.supabase.createClient() : null);
-        const tok = client ? (await client.auth.getSession())?.data?.session?.access_token : null;
-        if (!tok) throw new Error("Sign in required.");
-        const r = await fetch("/api/admin/tok-coins", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
-          body: JSON.stringify({ amount: amt })
-        });
+        const r = await fetch("/api/admin/me", { headers: { Authorization: "Bearer " + tok } });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
-        hint.style.color = "var(--ok, #34d399)";
-        hint.textContent = `Added ${amt.toLocaleString()} Tok Coins! New balance: ${Number(j.data?.balance || 0).toLocaleString()}`;
-      } catch (e) {
-        hint.style.color = "var(--bad, #fb7185)";
-        hint.textContent = e.message;
+        if (r.ok && j?.data?.role) role = j.data.role;
+      } catch {}
+      if (!["admin", "owner"].includes(role)) return;
+
+      const wrap = document.createElement("div");
+      wrap.id = "wtAdminToolsWrap";
+      wrap.style.cssText = "display:flex;flex-direction:column;gap:14px;margin:16px 0";
+
+      // Card A: Give Yourself Tok Coins (Admin & Owner)
+      const coinCard = document.createElement("div");
+      coinCard.id = "wtAdminCoinsCard";
+      coinCard.className = "card";
+      coinCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px";
+      coinCard.innerHTML = `
+        <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+          <span class="ms fill" style="color:var(--primary)">monetization_on</span>Give Yourself Tok Coins
+        </b>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn tonal sm wt-qcoin" data-amt="50">+50</button>
+          <button type="button" class="btn tonal sm wt-qcoin" data-amt="100">+100</button>
+          <button type="button" class="btn tonal sm wt-qcoin" data-amt="500">+500</button>
+          <button type="button" class="btn tonal sm wt-qcoin" data-amt="1000">+1,000</button>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Custom amount (e.g. 500)" style="flex:1;min-width:160px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+          <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
+        </div>
+        <div id="admCoinHint" style="font-size:13px"></div>`;
+      wrap.appendChild(coinCard);
+
+      async function grantSelfCoins(amt) {
+        const hint = coinCard.querySelector("#admCoinHint");
+        try {
+          const t = await getAdminToken();
+          if (!t) throw new Error("Sign in required.");
+          const r = await fetch("/api/admin/tok-coins", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+            body: JSON.stringify({ amount: amt })
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
+          hint.style.color = "var(--ok, #34d399)";
+          hint.textContent = `Added ${Number(amt).toLocaleString()} Tok Coins! New balance: ${Number(j.data?.balance || 0).toLocaleString()}`;
+        } catch (e) {
+          hint.style.color = "var(--bad, #fb7185)";
+          hint.textContent = e.message;
+        }
       }
-    };
 
+      coinCard.querySelector("#admCoinBtn").onclick = () => grantSelfCoins(Number(coinCard.querySelector("#admCoinAmt").value || 0));
+      coinCard.querySelectorAll(".wt-qcoin").forEach(btn => {
+        btn.onclick = () => grantSelfCoins(Number(btn.dataset.amt || 0));
+      });
 
+      // Owner-only controls: Economy Reset + Remove Some/All Admins & Notify
+      if (role === "owner") {
+        // Card B: Economy Reset (0 - 100 Tok Coins)
+        const ecoCard = document.createElement("div");
+        ecoCard.id = "wtOwnerEcoCard";
+        ecoCard.className = "card";
+        ecoCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(251,113,133,.35)";
+        ecoCard.innerHTML = `
+          <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+            <span class="ms fill" style="color:#fb7185">restart_alt</span>Economy Reset (Owner Only)
+          </b>
+          <div style="font-size:13px;color:var(--muted)" id="wtEcoStatus">Resets every user's Tok Coin balance to a starting amount between 0 and 100 (owned items & frames stay safe).</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn tonal sm wt-qeco" data-base="0">0 Coins</button>
+            <button type="button" class="btn tonal sm wt-qeco" data-base="50">50 Coins</button>
+            <button type="button" class="btn tonal sm wt-qeco" data-base="100">100 Coins</button>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input type="number" id="wtEcoBase" min="0" max="100" value="100" placeholder="0 to 100" style="width:140px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+              <input type="checkbox" id="wtEcoNotify" checked> Notify all users via @notifications
+            </label>
+            <button type="button" class="btn sm" id="wtEcoBtn" style="background:#e11d48;color:#fff;margin-left:auto">Reset Everyone's Coins</button>
+          </div>
+          <div id="wtEcoHint" style="font-size:13px"></div>`;
+        wrap.appendChild(ecoCard);
+
+        ecoCard.querySelectorAll(".wt-qeco").forEach(b => {
+          b.onclick = () => { ecoCard.querySelector("#wtEcoBase").value = b.dataset.base; };
+        });
+
+        async function refreshEcoStatus() {
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/economy-status", { headers: { Authorization: "Bearer " + t } });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && j?.data?.reset_at) {
+              ecoCard.querySelector("#wtEcoStatus").textContent =
+                `Last reset: ${new Date(j.data.reset_at).toLocaleString()} (starting balance: ${j.data.base_coins} Tok Coins). Owned items stay safe.`;
+            }
+          } catch {}
+        }
+        refreshEcoStatus();
+
+        ecoCard.querySelector("#wtEcoBtn").onclick = async () => {
+          const baseCoins = Math.floor(Number(ecoCard.querySelector("#wtEcoBase").value));
+          const notifyUsers = !!ecoCard.querySelector("#wtEcoNotify").checked;
+          const hint = ecoCard.querySelector("#wtEcoHint");
+          if (!Number.isFinite(baseCoins) || baseCoins < 0 || baseCoins > 100) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = "Enter a starting balance between 0 and 100.";
+            return;
+          }
+          if (!confirm(`Reset EVERY user's Tok Coin balance to ${baseCoins} Tok Coins?`)) return;
+          hint.style.color = "var(--muted)";
+          hint.textContent = "Resetting economy...";
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/economy-reset", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+              body: JSON.stringify({ baseCoins, notifyUsers })
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Reset failed");
+            hint.style.color = "var(--ok, #34d399)";
+            hint.textContent = `Economy reset complete! Everyone now starts at ${j.data.baseCoins} Tok Coins${notifyUsers ? ` (${j.data.notifiedCount} users notified).` : "."}`;
+            refreshEcoStatus();
+          } catch (e) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = e.message;
+          }
+        };
+
+        // Card C: Remove Some or All Admins & Notify to Re-Apply
+        const rmCard = document.createElement("div");
+        rmCard.id = "wtOwnerAdminsCard";
+        rmCard.className = "card";
+        rmCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(251,191,36,.35)";
+        rmCard.innerHTML = `
+          <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+            <span class="ms fill" style="color:#fbbf24">group_remove</span>Remove Admins & Notify to Re-Apply (Owner Only)
+          </b>
+          <div style="font-size:13px;color:var(--muted)">Removed admins automatically receive a @notifications DM with your reason and a link to re-apply on the Admin Form (/admin).</div>
+          <textarea id="wtRmReason" rows="2" style="width:100%;box-sizing:border-box;background:var(--surface);border:0;border-radius:14px;padding:10px 14px;color:var(--text);font:inherit;resize:vertical">We are resetting the Web Tok admin team and economy. Please re-apply on the Admin Form if you'd like to rejoin.</textarea>
+          <div id="wtAdminRoster" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;padding:4px 0;font-size:13px">Loading current admins...</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn tonal sm" id="wtRmSelBtn">Remove Selected & Notify</button>
+            <button type="button" class="btn sm" id="wtRmAllBtn" style="background:#d97706;color:#fff">Remove ALL Admins & Notify</button>
+          </div>
+          <div id="wtRmHint" style="font-size:13px"></div>`;
+        wrap.appendChild(rmCard);
+
+        async function loadRoster() {
+          const box = rmCard.querySelector("#wtAdminRoster");
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/admins", { headers: { Authorization: "Bearer " + t } });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Failed to load admins");
+            const list = j.data || [];
+            if (!list.length) {
+              box.innerHTML = '<span style="color:var(--muted)">No current admins (only Owner).</span>';
+              return;
+            }
+            box.innerHTML = list.map(a => `
+              <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--surface);cursor:pointer">
+                <input type="checkbox" class="wt-adm-chk" value="${a.id}">
+                <b>@${String(a.username || "?").replace(/</g, "&lt;")}</b>
+                <span style="color:var(--muted);font-size:12px">${String(a.email || "").replace(/</g, "&lt;")}</span>
+              </label>`).join("");
+          } catch (e) {
+            box.textContent = e.message;
+          }
+        }
+        loadRoster();
+
+        async function runAdminRemoval(removeAll) {
+          const hint = rmCard.querySelector("#wtRmHint");
+          const reason = rmCard.querySelector("#wtRmReason").value.trim();
+          const userIds = removeAll ? [] : [...rmCard.querySelectorAll(".wt-adm-chk:checked")].map(x => x.value);
+          if (!removeAll && !userIds.length) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = "Check at least one admin to remove, or click Remove ALL Admins.";
+            return;
+          }
+          const msg = removeAll
+            ? "Remove ALL admins and notify each of them to re-apply on the Admin Form?"
+            : `Remove ${userIds.length} selected admin(s) and notify them to re-apply on the Admin Form?`;
+          if (!confirm(msg)) return;
+          hint.style.color = "var(--muted)";
+          hint.textContent = "Removing admins and sending notifications...";
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/remove-admins", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+              body: JSON.stringify({ removeAll, userIds, reason })
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Removal failed");
+            hint.style.color = "var(--ok, #34d399)";
+            hint.textContent = `Removed and notified ${j.data?.removedCount || 0} admin(s).`;
+            loadRoster();
+          } catch (e) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = e.message;
+          }
+        }
+
+        rmCard.querySelector("#wtRmSelBtn").onclick = () => runAdminRemoval(false);
+        rmCard.querySelector("#wtRmAllBtn").onclick = () => runAdminRemoval(true);
+      }
+
+      app.insertBefore(wrap, app.firstChild);
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountAdminTools);
+    else mountAdminTools();
+    setTimeout(mountAdminTools, 350);
   }
 
   // 3. Top-right Tok Coins balance chip on /profile

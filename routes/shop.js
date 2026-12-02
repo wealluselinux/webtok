@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const LIKE_REWARD = 10;
 const COMMENT_REWARD = 15;
 const CUSTOM_PRICE = 130;
+const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
 
 const TURKEY_ART_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
@@ -99,6 +100,7 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
   });
 
   let ready = false;
+  let likesHasCreatedAt = false;
   async function ensureTables() {
     if (ready) return;
     await db.batch([
@@ -156,8 +158,22 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
       "CREATE INDEX IF NOT EXISTS idx_vb_user ON user_video_banners(user_id)",
       "CREATE INDEX IF NOT EXISTS idx_xfer_from ON user_coin_transfers(from_user_id, created_at DESC)",
       "CREATE INDEX IF NOT EXISTS idx_xfer_to ON user_coin_transfers(to_user_id, created_at DESC)",
+      `CREATE TABLE IF NOT EXISTS shop_economy_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        reset_at TEXT,
+        base_coins INTEGER NOT NULL DEFAULT 0,
+        reset_like_rowid INTEGER NOT NULL DEFAULT 0,
+        updated_by TEXT,
+        updated_at TEXT
+      )`,
       "CREATE INDEX IF NOT EXISTS idx_comp_apps_user ON user_computer_apps(user_id, created_at ASC)"
     ], "write");
+    try {
+      const cols = await run("PRAGMA table_info(likes)");
+      likesHasCreatedAt = cols.some(c => String(c.name || "").toLowerCase() === "created_at");
+    } catch {
+      likesHasCreatedAt = false;
+    }
     ready = true;
   }
 
@@ -266,25 +282,120 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
     return { data: true, error: null };
   }));
 
-  async function getWallet(uid) {
+  async function getEconomyState() {
     await ensureTables();
+    const row = (await run("SELECT reset_at, base_coins, reset_like_rowid, updated_at FROM shop_economy_state WHERE id = 1"))[0];
+    return row || { reset_at: null, base_coins: 0, reset_like_rowid: 0, updated_at: null };
+  }
+
+  async function getWallet(uid) {
+    const eco = await getEconomyState();
+    const resetAt = eco.reset_at || null;
+    const baseCoins = resetAt ? Math.max(0, Math.min(100, Number(eco.base_coins || 0))) : 0;
+    const likeRowIdCutoff = Number(eco.reset_like_rowid || 0);
+
+    const likesQuery = resetAt
+      ? (likesHasCreatedAt
+          ? run("SELECT COUNT(*) AS c FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ? AND l.user_id != v.user_id AND l.created_at > ?", [uid, resetAt])
+          : run("SELECT COUNT(*) AS c FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ? AND l.user_id != v.user_id AND l.rowid > ?", [uid, likeRowIdCutoff]))
+      : run("SELECT COUNT(*) AS c FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ? AND l.user_id != v.user_id", [uid]);
+
+    // Anti-glitch: exclude self-comments (c.user_id != v.user_id) and count at most 1 rewarded comment per unique (video_id, commenter)
+    const cmtsQuery = resetAt
+      ? run("SELECT COUNT(*) AS c FROM (SELECT DISTINCT c.video_id, c.user_id FROM comments c JOIN videos v ON v.id = c.video_id WHERE v.user_id = ? AND c.user_id != v.user_id AND c.created_at > ?)", [uid, resetAt])
+      : run("SELECT COUNT(*) AS c FROM (SELECT DISTINCT c.video_id, c.user_id FROM comments c JOIN videos v ON v.id = c.video_id WHERE v.user_id = ? AND c.user_id != v.user_id)", [uid]);
+
+    const spentQuery = resetAt
+      ? run("SELECT COALESCE(SUM(price), 0) AS s FROM user_shop_items WHERE user_id = ? AND created_at > ?", [uid, resetAt])
+      : run("SELECT COALESCE(SUM(price), 0) AS s FROM user_shop_items WHERE user_id = ?", [uid]);
+
+    const grantQuery = resetAt
+      ? run("SELECT COALESCE(SUM(amount), 0) AS g FROM user_coin_grants WHERE user_id = ? AND created_at > ?", [uid, resetAt])
+      : run("SELECT COALESCE(SUM(amount), 0) AS g FROM user_coin_grants WHERE user_id = ?", [uid]);
+
+    const recvQuery = resetAt
+      ? run("SELECT COALESCE(SUM(amount), 0) AS r FROM user_coin_transfers WHERE to_user_id = ? AND created_at > ?", [uid, resetAt])
+      : run("SELECT COALESCE(SUM(amount), 0) AS r FROM user_coin_transfers WHERE to_user_id = ?", [uid]);
+
+    const sentQuery = resetAt
+      ? run("SELECT COALESCE(SUM(amount), 0) AS s FROM user_coin_transfers WHERE from_user_id = ? AND created_at > ?", [uid, resetAt])
+      : run("SELECT COALESCE(SUM(amount), 0) AS s FROM user_coin_transfers WHERE from_user_id = ?", [uid]);
+
     const [likesRow, cmtsRow, spentRow, grantRow, recvRow, sentRow] = await Promise.all([
-      run("SELECT COUNT(*) AS c FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ?", [uid]),
-      run("SELECT COUNT(*) AS c FROM comments c JOIN videos v ON v.id = c.video_id WHERE v.user_id = ?", [uid]),
-      run("SELECT COALESCE(SUM(price), 0) AS s FROM user_shop_items WHERE user_id = ?", [uid]),
-      run("SELECT COALESCE(SUM(amount), 0) AS g FROM user_coin_grants WHERE user_id = ?", [uid]),
-      run("SELECT COALESCE(SUM(amount), 0) AS r FROM user_coin_transfers WHERE to_user_id = ?", [uid]),
-      run("SELECT COALESCE(SUM(amount), 0) AS s FROM user_coin_transfers WHERE from_user_id = ?", [uid])
+      likesQuery, cmtsQuery, spentQuery, grantQuery, recvQuery, sentQuery
     ]);
     const likesCount = Number(likesRow[0]?.c || 0);
     const commentsCount = Number(cmtsRow[0]?.c || 0);
     const granted = Number(grantRow[0]?.g || 0);
     const received = Number(recvRow[0]?.r || 0);
     const sent = Number(sentRow[0]?.s || 0);
-    const earned = likesCount * LIKE_REWARD + commentsCount * COMMENT_REWARD + granted + received;
+    const earned = baseCoins + likesCount * LIKE_REWARD + commentsCount * COMMENT_REWARD + granted + received;
     const spent = Number(spentRow[0]?.s || 0) + sent;
-    return { balance: Math.max(0, earned - spent), earned, spent, granted, received, sent, likesCount, commentsCount };
+    return { balance: Math.max(0, earned - spent), earned, spent, granted, received, sent, likesCount, commentsCount, baseCoins, resetAt };
   }
+
+  app.get("/api/admin/economy-status", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    const eco = await getEconomyState();
+    return { data: eco, error: null };
+  }));
+
+  app.post("/api/admin/economy-reset", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (req.wt.role !== "owner") throw new HttpError(403, "Only the owner can reset the Tok Coins economy.");
+    await ensureTables();
+    const rawBase = Number(req.body?.baseCoins);
+    const baseCoins = Math.floor(rawBase);
+    if (!Number.isFinite(baseCoins) || baseCoins < 0 || baseCoins > 100) {
+      throw new HttpError(400, "Starting balance must be between 0 and 100 Tok Coins.");
+    }
+    const notifyUsers = req.body?.notifyUsers !== false;
+    let maxLikeRowId = 0;
+    try {
+      const r = await run("SELECT COALESCE(MAX(rowid), 0) AS m FROM likes");
+      maxLikeRowId = Number(r[0]?.m || 0);
+    } catch {}
+    const ts = nowIso();
+    await db.execute({
+      sql: `INSERT INTO shop_economy_state (id, reset_at, base_coins, reset_like_rowid, updated_by, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              reset_at = excluded.reset_at,
+              base_coins = excluded.base_coins,
+              reset_like_rowid = excluded.reset_like_rowid,
+              updated_by = excluded.updated_by,
+              updated_at = excluded.updated_at`,
+      args: [ts, baseCoins, maxLikeRowId, req.wt.uid, ts]
+    });
+    try {
+      await db.execute({
+        sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+        args: [req.wt.uid, "economy_reset", `Reset all Tok Coin balances to ${baseCoins}`, ts]
+      });
+    } catch {}
+
+    let notifiedCount = 0;
+    if (notifyUsers) {
+      try {
+        const users = await run("SELECT id FROM users WHERE role != 'system'");
+        const msg = `Tok Coins Economy Reset: All Tok Coin balances have been reset to ${baseCoins} Tok Coins to keep the economy fair and fix coin glitches. Your owned decorations and frames are still safe!`;
+        for (let i = 0; i < users.length; i += 40) {
+          const chunk = users.slice(i, i + 40);
+          await db.batch(
+            chunk.map(u => ({
+              sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+              args: [NOTIF_ID, u.id, msg, ts]
+            })),
+            "write"
+          );
+          notifiedCount += chunk.length;
+        }
+      } catch {}
+    }
+
+    return { data: { resetAt: ts, baseCoins, notifiedCount }, error: null };
+  }));
 
   app.post("/api/admin/tok-coins", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");

@@ -1,5 +1,7 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
+const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
+const DEFAULT_ADMIN_REMOVAL_REASON = "We are resetting the Web Tok admin team and economy.";
 
 module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS }) {
   /* ---------- admin API ---------- */
@@ -43,12 +45,83 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     forget(t.id); await log(me, "reset_password", label(t));
     return { data: { password: pw, username: t.username, email: t.email }, error: null };
   }));
+  async function notifyAdminRemoved(userId, rawReason) {
+    const reason = String(rawReason || "").trim().slice(0, 300) || DEFAULT_ADMIN_REMOVAL_REASON;
+    const body = `Your Web Tok admin role has been removed. Reason: ${reason} If you would like to become an admin again, please re-apply using the Admin Application Form at /admin.`;
+    try {
+      await db.execute({
+        sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+        args: [NOTIF_ID, userId, body, nowIso()]
+      });
+    } catch {}
+  }
+
+  app.get("/api/admin/admins", wrap(async req => {
+    const me = needAdmin(req);
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can view the admin roster.");
+    const rows = await run(
+      `SELECT u.id, u.email, u.role, u.role_since, p.username, p.display_name
+       FROM users u LEFT JOIN profiles p ON p.id = u.id
+       WHERE u.role = 'admin'
+       ORDER BY u.role_since DESC, u.created_at DESC`
+    );
+    return { data: rows, error: null };
+  }));
+
+  app.post("/api/admin/remove-admins", wrap(async req => {
+    const me = needAdmin(req);
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can remove admins.");
+    const removeAll = req.body?.removeAll === true;
+    const ids = Array.isArray(req.body?.userIds) ? [...new Set(req.body.userIds.map(x => String(x || "").trim()).filter(Boolean))] : [];
+    const reason = String(req.body?.reason || "").trim().slice(0, 300) || DEFAULT_ADMIN_REMOVAL_REASON;
+
+    let targets = [];
+    if (removeAll) {
+      targets = await run(
+        `SELECT u.id, u.email, u.role, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role = 'admin' AND u.id != ?`,
+        [me.uid]
+      );
+    } else {
+      if (!ids.length) throw new HttpError(400, "Select at least one admin to remove.");
+      const ph = ids.map(() => "?").join(",");
+      targets = await run(
+        `SELECT u.id, u.email, u.role, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role = 'admin' AND u.id != ? AND u.id IN (${ph})`,
+        [me.uid, ...ids]
+      );
+    }
+
+    if (!targets.length) {
+      return { data: { removedCount: 0, removed: [] }, error: null };
+    }
+
+    for (const t of targets) {
+      await db.execute({ sql: "UPDATE users SET role = 'user', role_since = NULL WHERE id = ?", args: [t.id] });
+      forget(t.id);
+      await notifyAdminRemoved(t.id, reason);
+    }
+
+    const summary = targets.map(t => `@${t.username || "?"}`).join(", ");
+    await log(me, removeAll ? "remove_all_admins" : "remove_admins", `Removed ${targets.length} admin(s) (${summary}): ${reason}`);
+    return {
+      data: {
+        removedCount: targets.length,
+        removed: targets.map(t => ({ id: t.id, username: t.username, email: t.email }))
+      },
+      error: null
+    };
+  }));
+
   app.post("/api/admin/set-role", wrap(async req => {
     const me = needAdmin(req); if (me.role !== "owner") throw new HttpError(403, "Only the owner can make or remove admins");
     const t = await targetOf(req.body?.userId); mayAct(me, t);
     const role = req.body?.role === "admin" ? "admin" : "user";
+    const wasAdmin = t.role === "admin";
     await db.execute({ sql: "UPDATE users SET role = ?, role_since = ? WHERE id = ?", args: [role, role === "admin" ? nowIso() : null, t.id] });
-    forget(t.id); await log(me, role === "admin" ? "make_admin" : "remove_admin", label(t));
+    forget(t.id);
+    if (wasAdmin && role === "user") {
+      await notifyAdminRemoved(t.id, req.body?.reason);
+    }
+    await log(me, role === "admin" ? "make_admin" : "remove_admin", label(t));
     return { data: true, error: null };
   }));
   app.post("/api/admin/restrict", wrap(async req => {
