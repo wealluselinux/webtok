@@ -90,6 +90,15 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
       "CREATE TABLE IF NOT EXISTS tiktok_auto_logs (id TEXT PRIMARY KEY, schedule_id TEXT, user_id TEXT NOT NULL, tiktok_username TEXT NOT NULL, status TEXT NOT NULL, details TEXT, video_id TEXT, created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS video_sound_tracks (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, audio_url TEXT NOT NULL, source TEXT NOT NULL, cover_url TEXT, updated_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_cpoll_vid ON comment_polls(video_id, created_at DESC)",
+      "CREATE TABLE IF NOT EXISTS user_blocks (blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (blocker_id, blocked_id))",
+      "CREATE TABLE IF NOT EXISTS user_reports (id TEXT PRIMARY KEY, reporter_id TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL, details TEXT, ai_score INTEGER NOT NULL, ai_summary TEXT, status TEXT NOT NULL DEFAULT 'auto_dismissed', escalated_by TEXT, escalated_reason TEXT, reviewed_by TEXT, resolution_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS ban_requests (id TEXT PRIMARY KEY, requested_by TEXT NOT NULL, target_id TEXT NOT NULL, report_id TEXT, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reviewed_by TEXT, resolution_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS group_polls (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, user_id TEXT NOT NULL, question TEXT NOT NULL, options_json TEXT NOT NULL, ends_at TEXT, created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS group_poll_votes (poll_id TEXT NOT NULL, user_id TEXT NOT NULL, option_idx INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (poll_id, user_id))",
+      "CREATE INDEX IF NOT EXISTS idx_ublock_blocked ON user_blocks(blocked_id)",
+      "CREATE INDEX IF NOT EXISTS idx_ureport_status ON user_reports(status, ai_score, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_banreq_status ON ban_requests(status, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_gpoll_grp ON group_polls(group_id, created_at DESC)",
     ], "write");
 
     const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
@@ -840,8 +849,71 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     return { data: true, error: null };
   }));
 
+  /* ---------- user block & AI-triaged reporting ---------- */
+  app.get("/api/users/:id/block-status", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const targetId = String(req.params.id || "").trim();
+    if (!targetId) throw new HttpError(400, "Missing user");
+    const [a, b] = await Promise.all([
+      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, targetId]),
+      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [targetId, uid])
+    ]);
+    return { data: { blocked: a.length > 0, blockedBy: b.length > 0 }, error: null };
+  }));
+
+  app.post("/api/users/:id/block", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const targetId = String(req.params.id || "").trim();
+    if (!targetId || targetId === uid) throw new HttpError(400, "Invalid user");
+    if (targetId === NOTIF_ID || targetId === AI_ID) throw new HttpError(403, "Cannot block system accounts");
+    const target = (await run("SELECT id FROM users WHERE id = ?", [targetId]))[0];
+    if (!target) throw new HttpError(404, "User not found");
+    const blocked = req.body?.blocked !== false;
+    if (blocked) {
+      await db.batch([
+        { sql: "INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?,?,?)", args: [uid, targetId, nowIso()] },
+        { sql: "DELETE FROM follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)", args: [uid, targetId, targetId, uid] }
+      ], "write");
+    } else {
+      await db.execute({ sql: "DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", args: [uid, targetId] });
+    }
+    return { data: { blocked }, error: null };
+  }));
+
+  app.post("/api/users/:id/report", limit(10, 600000), wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const targetId = String(req.params.id || "").trim();
+    if (!targetId || targetId === uid) throw new HttpError(400, "You cannot report yourself");
+    if (targetId === NOTIF_ID || targetId === AI_ID) throw new HttpError(403, "Cannot report system accounts");
+    const target = (await run("SELECT u.id, u.role, p.username, p.bio FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [targetId]))[0];
+    if (!target) throw new HttpError(404, "User not found");
+    const reason = String(req.body?.reason || "").trim().slice(0, 120);
+    const details = String(req.body?.details || "").trim().slice(0, 1000);
+    if (!reason) throw new HttpError(400, "Please select a reason for your report.");
+    const scored = app.locals.scoreUserReport
+      ? await app.locals.scoreUserReport({ targetUsername: target.username, targetBio: target.bio, reason, details })
+      : { score: 3, summary: "Submitted for staff review." };
+    const aiScore = Math.min(5, Math.max(1, Number(scored.score) || 1));
+    const aiSummary = String(scored.summary || "").slice(0, 240);
+    const sentToStaff = aiScore >= 3;
+    const status = sentToStaff ? "pending_staff" : "auto_dismissed";
+    const id = crypto.randomUUID(), ts = nowIso();
+    await db.execute({
+      sql: "INSERT INTO user_reports (id, reporter_id, target_id, reason, details, ai_score, ai_summary, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      args: [id, uid, targetId, reason, details || null, aiScore, aiSummary, status, ts, ts]
+    });
+    if (sentToStaff) {
+      const staff = await run("SELECT id FROM users WHERE role IN ('moderator', 'admin', 'co_owner', 'owner') AND banned = 0 AND id != ?", [uid]);
+      const note = `New user report on @${target.username || "user"} (AI Score: ${aiScore}/5 — ${reason}). Review in /admin under Reports.`;
+      for (const s of staff) {
+        await db.execute({ sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)", args: [NOTIF_ID, s.id, note, ts] }).catch(() => {});
+      }
+    }
+    return { data: { id, score: aiScore, sentToStaff, summary: aiSummary }, error: null };
+  }));
+
   const { touchPresence, notifyNewMessageAndMentions, requireMember } = require("./groups")({ app, server, db, run, wrap, uidFrom, HttpError, nowIso, stateOf, SECRET, NOTIF_ID, AI_ID });
-  const { needAdmin, log } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS });
+  const { needAdmin, log } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS, NOTIF_ID });
 
   require("./proxy")({ app, limit });
 

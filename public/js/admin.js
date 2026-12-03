@@ -83,7 +83,11 @@ function userCard(u) {
       h("button", { class: "btn", text: "Temp role", onclick: () => grantTempRole(u) })
     );
   }
-  acts.push(h("button", { class: "btn " + (u.banned ? "" : "bad"), disabled: !canAct, text: u.banned ? "Unsuspend" : "Suspend", onclick: () => ban(u) }));
+  if (me === "moderator") {
+    acts.push(h("button", { class: "btn bad", disabled: !canAct || u.banned, text: "Request Ban", onclick: () => requestBan(u) }));
+  } else {
+    acts.push(h("button", { class: "btn " + (u.banned ? "" : "bad"), disabled: !canAct, text: u.banned ? "Unsuspend" : "Suspend", onclick: () => ban(u) }));
+  }
   if (canDeleteAcct) {
     acts.push(h("button", { class: "btn bad", text: "Delete account", onclick: () => deleteUser(u) }));
   }
@@ -393,9 +397,139 @@ async function loadLog() {
     appEl.append(h("section", { id: "ttLogs", class: "hidden" }));
   }
 })();
+async function requestBan(u) {
+  const reason = await wtPrompt({
+    title: `Request ban for @${u.username || "user"}`,
+    message: "Moderators can only set limits. Explain why this user should be banned and it will be sent up to an Admin.",
+    placeholder: "Reason for ban request…",
+    icon: "gavel",
+    confirmText: "Send to Admin",
+    danger: true
+  });
+  if (reason === null || !reason.trim()) return;
+  const r = await api("/api/admin/request-ban", { userId: u.id, reason: reason.trim() });
+  if (r.error) return toast(r.error.message);
+  toast(`Ban request for @${u.username || "user"} sent up to Admins.`);
+}
+
+async function loadReports() {
+  const box = $("reports");
+  box.replaceChildren(h("div", { class: "msg", text: "Loading reports…" }));
+  const r = await api("/api/admin/reports");
+  box.replaceChildren();
+  if (r.error) { box.append(h("div", { class: "msg", text: r.error.message })); return; }
+  const { reports = [], banRequests = [] } = r.data || {};
+  const isHigher = ["admin", "co_owner", "owner"].includes(me);
+
+  box.append(h("h2", { style: "margin:8px 0", text: "Escalated Ban Requests" }));
+  if (!banRequests.length) {
+    box.append(h("div", { class: "msg", text: "No ban requests." }));
+  } else {
+    banRequests.forEach(b => {
+      const acts = [];
+      if (b.status === "pending" && isHigher) {
+        acts.push(
+          h("button", { class: "btn bad", text: "Approve & Ban", onclick: async () => {
+            const res = await api(`/api/admin/ban-requests/${encodeURIComponent(b.id)}/resolve`, { approve: true });
+            if (res.error) return toast(res.error.message);
+            toast(`Banned @${b.target_username || "user"}.`);
+            loadReports();
+          }}),
+          h("button", { class: "btn", text: "Deny", onclick: async () => {
+            const res = await api(`/api/admin/ban-requests/${encodeURIComponent(b.id)}/resolve`, { approve: false });
+            if (res.error) return toast(res.error.message);
+            loadReports();
+          }})
+        );
+      }
+      box.append(h("div", { class: "card" },
+        h("div", { class: "line" },
+          h("div", {},
+            h("span", { class: "name", text: `@${b.target_username || "user"}` }),
+            h("span", { class: "badge " + (b.status === "pending" ? "bad" : b.status === "approved" ? "ok" : ""), text: b.status })
+          ),
+          h("div", { class: "sub", text: `Requested by @${b.requester_username || "mod"} (${ROLE_LABELS[b.requester_role] || b.requester_role}) · ${when(b.created_at)}` })
+        ),
+        h("div", { class: "sub", style: "margin:6px 0", text: "Reason: " + b.reason }),
+        b.resolution_note ? h("div", { class: "sub", text: "Resolution: " + b.resolution_note }) : "",
+        acts.length ? h("div", { class: "acts" }, ...acts) : ""
+      ));
+    });
+  }
+
+  box.append(h("h2", { style: "margin:18px 0 8px", text: "AI-Triaged User Reports (Score 3–5)" }));
+  if (!reports.length) {
+    box.append(h("div", { class: "msg", text: "No reports flagged for staff review." }));
+  } else {
+    reports.forEach(rep => {
+      const boxes = ["post", "comment", "message"].map(k =>
+        h("label", {}, h("input", { type: "checkbox", value: k, checked: (rep.target_restrictions || []).includes(k) || null }), "can't " + k)
+      );
+      const card = h("div", { class: "card" });
+      const acts = [];
+      if (rep.status === "pending_staff" || rep.status === "escalated") {
+        acts.push(h("button", { class: "btn p", text: "Set Limit", onclick: async () => {
+          const restrictions = [...card.querySelectorAll("input[type=checkbox]:checked")].map(x => x.value);
+          const res = await api(`/api/admin/reports/${encodeURIComponent(rep.id)}/resolve`, { action: "limit", restrictions });
+          if (res.error) return toast(res.error.message);
+          toast(`Limits updated for @${rep.target_username || "user"}.`);
+          loadReports();
+        }}));
+        if (me === "moderator" && rep.status !== "escalated") {
+          acts.push(h("button", { class: "btn bad", text: "Escalate to Admin (Ban)", onclick: async () => {
+            const note = await wtPrompt({
+              title: `Escalate @${rep.target_username || "user"} to Admin`,
+              message: "Add a note explaining why an Admin should ban this user:",
+              placeholder: rep.reason || "Reason for ban…",
+              icon: "gavel",
+              confirmText: "Escalate",
+              danger: true
+            });
+            if (note === null) return;
+            const res = await api(`/api/admin/reports/${encodeURIComponent(rep.id)}/resolve`, { action: "escalate", note: note.trim() });
+            if (res.error) return toast(res.error.message);
+            toast("Report escalated to Admins.");
+            loadReports();
+          }}));
+        }
+        if (isHigher) {
+          acts.push(h("button", { class: "btn bad", text: "Ban User", onclick: async () => {
+            const res = await api(`/api/admin/reports/${encodeURIComponent(rep.id)}/resolve`, { action: "ban", note: rep.reason });
+            if (res.error) return toast(res.error.message);
+            toast(`Banned @${rep.target_username || "user"}.`);
+            loadReports();
+          }}));
+        }
+        acts.push(h("button", { class: "btn", text: "Dismiss", onclick: async () => {
+          const res = await api(`/api/admin/reports/${encodeURIComponent(rep.id)}/resolve`, { action: "dismiss" });
+          if (res.error) return toast(res.error.message);
+          loadReports();
+        }}));
+      }
+      card.append(
+        h("div", { class: "line" },
+          h("div", {},
+            h("span", { class: "name", text: `@${rep.target_username || "user"}` }),
+            h("span", { class: "badge " + (rep.ai_score >= 4 ? "bad" : "role"), text: `AI Score ${rep.ai_score}/5` }),
+            h("span", { class: "badge", text: rep.status })
+          ),
+          h("div", { class: "sub", text: `Reported by @${rep.reporter_username || "user"} · ${when(rep.created_at)}` })
+        ),
+        h("div", { class: "sub", style: "margin:4px 0", text: `Reason: ${rep.reason}${rep.details ? " — " + rep.details : ""}` }),
+        rep.ai_summary ? h("div", { class: "sub", style: "margin:4px 0", text: `AI Summary: ${rep.ai_summary}` }) : "",
+        rep.resolution_note ? h("div", { class: "sub", text: `Resolution: ${rep.resolution_note}` }) : "",
+        (rep.status === "pending_staff" || rep.status === "escalated") ? h("div", { class: "acts" }, ...boxes) : "",
+        acts.length ? h("div", { class: "acts" }, ...acts) : ""
+      );
+      box.append(card);
+    });
+  }
+}
+
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
-  ["users", "content", "support", "apps", "ttLogs", "log"].forEach(t => { const el = $(t); if (el) el.classList.toggle("hidden", t !== b.dataset.tab); });
+  ["users", "reports", "content", "support", "apps", "ttLogs", "log"].forEach(t => { const el = $(t); if (el) el.classList.toggle("hidden", t !== b.dataset.tab); });
+  if (b.dataset.tab === "reports") loadReports();
   if (b.dataset.tab === "content") loadContent();
   if (b.dataset.tab === "support") loadSupport();
   if (b.dataset.tab === "apps") loadApps();

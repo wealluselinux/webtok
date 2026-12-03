@@ -78,6 +78,94 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     const r = await run(`SELECT COUNT(*) n FROM follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)`, [a, b, b, a]);
     return r[0].n >= 2;
   }
+  const STAFF_GROUP_ID = "00000000-0000-0000-0000-staffgroup01";
+  async function ensureStaffGroupChat() {
+    const ts = nowIso();
+    await db.execute({
+      sql: "INSERT OR IGNORE INTO group_chats (id, name, created_by, created_at) VALUES (?,?,?,?)",
+      args: [STAFF_GROUP_ID, "Staff Chat", NOTIF_ID, ts]
+    });
+    const staff = await run("SELECT id FROM users WHERE role IN ('moderator', 'admin', 'co_owner', 'owner') AND banned = 0");
+    const staffIds = staff.map(s => s.id);
+    for (const sid of staffIds) {
+      await db.execute({
+        sql: "INSERT OR IGNORE INTO group_members (group_id, user_id, status, invited_by, created_at, last_read_id) VALUES (?,?,?,?,?,0)",
+        args: [STAFF_GROUP_ID, sid, "accepted", NOTIF_ID, ts]
+      });
+    }
+    if (staffIds.length) {
+      const ph = staffIds.map(() => "?").join(",");
+      await db.execute({
+        sql: `DELETE FROM group_members WHERE group_id = ? AND user_id NOT IN (${ph})`,
+        args: [STAFF_GROUP_ID, ...staffIds]
+      });
+    } else {
+      await db.execute({ sql: "DELETE FROM group_members WHERE group_id = ?", args: [STAFF_GROUP_ID] });
+    }
+  }
+
+  async function buildPollMap(pollIds, uid) {
+    const map = new Map();
+    if (!pollIds.length) return map;
+    const ph = pollIds.map(() => "?").join(",");
+    const polls = await run(`
+      SELECT p.*, pr.username AS creator_username, pr.display_name AS creator_display_name
+      FROM group_polls p
+      LEFT JOIN profiles pr ON pr.id = p.user_id
+      WHERE p.id IN (${ph})`, pollIds);
+    if (!polls.length) return map;
+    const votes = await run(`SELECT poll_id, user_id, option_idx FROM group_poll_votes WHERE poll_id IN (${ph})`, pollIds);
+    const now = Date.now();
+    for (const p of polls) {
+      let options = [];
+      try { options = JSON.parse(p.options_json || "[]"); } catch {}
+      const counts = options.map(() => 0);
+      let myVote = null;
+      let totalVotes = 0;
+      for (const v of votes) {
+        if (v.poll_id !== p.id) continue;
+        const idx = Number(v.option_idx);
+        if (idx >= 0 && idx < counts.length) {
+          counts[idx]++;
+          totalVotes++;
+          if (v.user_id === uid) myVote = idx;
+        }
+      }
+      const ended = p.ends_at ? Date.parse(p.ends_at) <= now : false;
+      map.set(p.id, {
+        id: p.id,
+        group_id: p.group_id,
+        user_id: p.user_id,
+        question: p.question,
+        options,
+        counts,
+        totalVotes,
+        myVote,
+        ends_at: p.ends_at || null,
+        ended,
+        created_at: p.created_at,
+        creator_username: p.creator_username,
+        creator_display_name: p.creator_display_name
+      });
+    }
+    return map;
+  }
+
+  async function attachPollsToMessages(rows, uid) {
+    const ids = [];
+    for (const r of rows) {
+      const m = /^\[poll:([a-zA-Z0-9-]+)\]$/.exec(String(r.body || "").trim());
+      if (m) ids.push(m[1]);
+    }
+    if (!ids.length) return rows;
+    const map = await buildPollMap([...new Set(ids)], uid);
+    for (const r of rows) {
+      const m = /^\[poll:([a-zA-Z0-9-]+)\]$/.exec(String(r.body || "").trim());
+      if (m && map.has(m[1])) r.poll = map.get(m[1]);
+    }
+    return rows;
+  }
+
   async function requireMember(groupId, uid) {
     const m = (await run(`SELECT status, last_read_id FROM group_members WHERE group_id = ? AND user_id = ?`, [groupId, uid]))[0];
     if (!m || m.status !== "accepted") throw new HttpError(403, "You are not a member of this group");
@@ -345,6 +433,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
 
   app.get("/api/groups", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensureStaffGroupChat();
     const groups = await run(`
       SELECT g.id, g.name, g.created_by, g.created_at, gm.last_read_id,
         (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count,
@@ -352,9 +441,10 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
       FROM group_members gm
       JOIN group_chats g ON g.id = gm.group_id
       WHERE gm.user_id = ? AND gm.status = 'accepted'
-      ORDER BY g.created_at DESC LIMIT 100`, [uid, uid]);
+      ORDER BY CASE WHEN g.id = ? THEN 0 ELSE 1 END, g.created_at DESC LIMIT 100`, [uid, uid, STAFF_GROUP_ID]);
 
     for (const g of groups) {
+      g.is_staff = g.id === STAFF_GROUP_ID;
       g.call_count = rooms.get(g.id)?.peers.size || 0;
       g.members = await run(`
         SELECT p.id, p.username, p.display_name, p.avatar_url
@@ -417,6 +507,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     if (req.wt?.restrictions?.includes("message")) throw new HttpError(403, "You aren't allowed to send messages right now.");
     const gid = String(req.params.id || "");
+    if (gid === STAFF_GROUP_ID) throw new HttpError(403, "Staff Chat membership is managed automatically by staff roles.");
     await requireMember(gid, uid);
     const rawIds = Array.isArray(req.body?.memberIds) ? [...new Set(req.body.memberIds.map(x => String(x || "").trim()).filter(Boolean))] : [];
     const friendIds = rawIds.filter(id => id !== uid).slice(0, 20);
@@ -437,6 +528,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   app.post("/api/groups/:id/leave", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const gid = String(req.params.id || "");
+    if (gid === STAFF_GROUP_ID) throw new HttpError(403, "Staff Chat membership is managed automatically by staff roles.");
     removeUserFromRoom(gid, uid);
     await db.execute({ sql: "DELETE FROM group_members WHERE group_id = ? AND user_id = ?", args: [gid, uid] });
     return { data: true, error: null };
@@ -445,6 +537,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   app.post("/api/groups/:id/kick", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const gid = String(req.params.id || "");
+    if (gid === STAFF_GROUP_ID) throw new HttpError(403, "Staff Chat membership is managed automatically by staff roles.");
     const targetId = String(req.body?.userId || "").trim();
     if (!targetId) throw new HttpError(400, "Missing user to kick");
     const grp = (await run("SELECT id, created_by FROM group_chats WHERE id = ?", [gid]))[0];
@@ -459,6 +552,7 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   app.delete("/api/groups/:id", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const gid = String(req.params.id || "");
+    if (gid === STAFF_GROUP_ID) throw new HttpError(403, "Staff Chat cannot be deleted.");
     const grp = (await run("SELECT id, created_by FROM group_chats WHERE id = ?", [gid]))[0];
     if (!grp) throw new HttpError(404, "Group not found");
     if (grp.created_by !== uid) throw new HttpError(403, "Only the group owner can delete this group.");
@@ -492,7 +586,76 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     for (const r of rows) {
       r.read_count = memberReads.filter(m => m.user_id !== r.sender_id && Number(m.last_read_id || 0) >= Number(r.id)).length;
     }
+    await attachPollsToMessages(rows, uid);
     return { data: rows, error: null };
+  }));
+
+  app.get("/api/groups/:id/polls", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const gid = String(req.params.id || "");
+    await requireMember(gid, uid);
+    const ids = (await run("SELECT id FROM group_polls WHERE group_id = ? ORDER BY created_at DESC LIMIT 50", [gid])).map(r => r.id);
+    const map = await buildPollMap(ids, uid);
+    return { data: ids.map(id => map.get(id)).filter(Boolean), error: null };
+  }));
+
+  app.post("/api/groups/:id/polls", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    if (req.wt?.restrictions?.includes("message")) throw new HttpError(403, "You aren't allowed to send messages right now.");
+    const gid = String(req.params.id || "");
+    await requireMember(gid, uid);
+    const question = String(req.body?.question || "").trim();
+    if (!question || question.length > 200) throw new HttpError(400, "Poll question must be 1 to 200 characters.");
+    const rawOpts = Array.isArray(req.body?.options) ? req.body.options.map(o => String(o || "").trim()).filter(Boolean) : [];
+    const options = [...new Set(rawOpts)].slice(0, 6);
+    if (options.length < 2) throw new HttpError(400, "Provide at least 2 distinct poll options.");
+    if (options.some(o => o.length > 60)) throw new HttpError(400, "Each option must be 60 characters or fewer.");
+    if (app.locals.checkTextSafety) {
+      const chk = await app.locals.checkTextSafety(`${question} ${options.join(" ")}`, "Poll");
+      if (!chk.safe) throw new HttpError(403, `Poll blocked by safety filter: ${chk.reason}`);
+    }
+    const mins = parseInt(req.body?.durationMinutes, 10);
+    const ts = nowIso();
+    const endsAt = Number.isFinite(mins) && mins > 0 ? new Date(Date.now() + Math.min(mins, 43200) * 60000).toISOString() : null;
+    const pollId = crypto.randomUUID();
+    await db.execute({
+      sql: "INSERT INTO group_polls (id, group_id, user_id, question, options_json, ends_at, created_at) VALUES (?,?,?,?,?,?,?)",
+      args: [pollId, gid, uid, question, JSON.stringify(options), endsAt, ts]
+    });
+    const body = `[poll:${pollId}]`;
+    const rs = await db.execute({ sql: "INSERT INTO group_messages (group_id, sender_id, body, created_at) VALUES (?,?,?,?)", args: [gid, uid, body, ts] });
+    const msgId = Number(rs.lastInsertRowid);
+    await db.execute({ sql: "UPDATE group_members SET last_read_id = MAX(last_read_id, ?) WHERE group_id = ? AND user_id = ?", args: [msgId, gid, uid] });
+    const row = (await run(`
+      SELECT m.id, m.group_id, m.sender_id, m.body, m.created_at,
+        p.username, p.display_name, p.avatar_url
+      FROM group_messages m LEFT JOIN profiles p ON p.id = m.sender_id
+      WHERE m.id = ?`, [msgId]))[0];
+    const memberReads = await run("SELECT user_id, last_read_id FROM group_members WHERE group_id = ? AND status = 'accepted'", [gid]);
+    row.read_count = memberReads.filter(m => m.user_id !== row.sender_id && Number(m.last_read_id || 0) >= Number(row.id)).length;
+    await attachPollsToMessages([row], uid);
+    notifyNewMessageAndMentions({ senderId: uid, groupId: gid, body: `Poll: ${question}` }).catch(() => {});
+    return { data: row, error: null };
+  }));
+
+  app.post("/api/groups/:id/polls/:pollId/vote", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const gid = String(req.params.id || "");
+    const pollId = String(req.params.pollId || "");
+    await requireMember(gid, uid);
+    const poll = (await run("SELECT * FROM group_polls WHERE id = ? AND group_id = ?", [pollId, gid]))[0];
+    if (!poll) throw new HttpError(404, "Poll not found");
+    if (poll.ends_at && Date.parse(poll.ends_at) <= Date.now()) throw new HttpError(400, "This poll has ended.");
+    let options = [];
+    try { options = JSON.parse(poll.options_json || "[]"); } catch {}
+    const optionIdx = Number(req.body?.optionIdx);
+    if (!Number.isInteger(optionIdx) || optionIdx < 0 || optionIdx >= options.length) throw new HttpError(400, "Invalid poll option");
+    await db.execute({
+      sql: "INSERT INTO group_poll_votes (poll_id, user_id, option_idx, created_at) VALUES (?,?,?,?) ON CONFLICT(poll_id, user_id) DO UPDATE SET option_idx = excluded.option_idx, created_at = excluded.created_at",
+      args: [pollId, uid, optionIdx, nowIso()]
+    });
+    const map = await buildPollMap([pollId], uid);
+    return { data: map.get(pollId), error: null };
   }));
 
   app.get("/api/groups/:id/reads", wrap(async req => {

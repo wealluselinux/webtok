@@ -322,6 +322,56 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
   }
   app.locals.checkTextSafety = checkTextSafety;
 
+  async function scoreUserReport({ targetUsername = "", targetBio = "", reason = "", details = "" }) {
+    const cleanReason = String(reason || "").trim().slice(0, 120);
+    const cleanDetails = String(details || "").trim().slice(0, 1000);
+    const combined = `${cleanReason} ${cleanDetails}`.trim();
+    const heuristicScore = () => {
+      const low = combined.toLowerCase();
+      if (/\b(csam|minor|child|self-harm|suicide|kill|bomb|terror|doxx|swat)\b/.test(low)) return 5;
+      if (/\b(threat|slur|hate|harass|scam|phish|impersonat|nudity|porn|sexual|extort|stalk)\b/.test(low)) return 4;
+      if (/\b(spam|bully|abuse|toxic|inappropriate|offensive|fake|bot)\b/.test(low)) return 3;
+      if (cleanDetails.length >= 20) return 2;
+      return 1;
+    };
+    const key = checkerKey() || aiKey();
+    if (!key) {
+      const score = heuristicScore();
+      return { score, summary: score >= 3 ? "Flagged for staff review (keyword triage)." : "Low-severity report (auto-triage)." };
+    }
+    const sys = [
+      "You are a trust & safety report triage AI for Web Tok, a social video app.",
+      "Score the severity of a user report from 1 to 5:",
+      "1 = trivial, prank, vague, or no clear policy violation.",
+      "2 = minor annoyance or weak evidence, does not need staff review.",
+      "3 = plausible policy violation (spam, harassment, impersonation, inappropriate behavior) — send to moderator/admin.",
+      "4 = serious violation (hate speech, targeted bullying, scams, explicit sexual content, threats) — send to staff.",
+      "5 = severe/urgent harm (CSAM, credible violence/self-harm threats, doxxing, severe illegal activity).",
+      'Reply ONLY with JSON: {"score": <integer 1-5>, "summary": "<one concise sentence explaining why>"}'
+    ].join("\n");
+    const prompt = `Reported user: @${String(targetUsername || "unknown").slice(0, 40)}\nProfile bio: ${String(targetBio || "(none)").slice(0, 200)}\nReason category: ${cleanReason || "Other"}\nDetails: ${cleanDetails || "(none)"}`;
+    try {
+      const reply = await callNim(key, CHAT_MODELS, [{ role: "system", content: sys }, { role: "user", content: prompt }], 140);
+      const m = reply.match(/\{[\s\S]*\}/);
+      if (m) {
+        const parsed = JSON.parse(m[0]);
+        const score = Math.min(5, Math.max(1, Math.round(Number(parsed.score) || 0)));
+        const summary = String(parsed.summary || "").trim().slice(0, 220) || `AI severity score ${score}/5.`;
+        if (score >= 1 && score <= 5) return { score, summary };
+      }
+      const numMatch = reply.match(/\b([1-5])\b/);
+      if (numMatch) {
+        const score = Number(numMatch[1]);
+        return { score, summary: reply.replace(/^[^{]*?([1-5])\s*[-:.]?\s*/i, "").trim().slice(0, 220) || `AI severity score ${score}/5.` };
+      }
+    } catch (e) {
+      console.warn("Report AI scoring error:", e.message);
+    }
+    const score = heuristicScore();
+    return { score, summary: score >= 3 ? "Flagged for staff review." : "Low-severity report." };
+  }
+  app.locals.scoreUserReport = scoreUserReport;
+
   app.post("/api/ai/check-media", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const title = String(req.body?.title || "").slice(0, 200);

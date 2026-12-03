@@ -46,12 +46,14 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--primary)}
   <div id="app" class="hidden">
     <div class="tabs">
       <button class="btn on" data-tab="users">Users</button>
+      <button class="btn" data-tab="reports" id="reportsTab">Reports</button>
       <button class="btn" data-tab="content">Content</button>
       <button class="btn" data-tab="support">Support</button>
       <button class="btn" data-tab="apps" id="appsTab">Applications</button>
       <button class="btn hidden" data-tab="log" id="logTab">Log</button>
     </div>
     <section id="users"><input id="q" type="search" placeholder="Search by email, username or name"><div id="ulist"></div></section>
+    <section id="reports" class="hidden"></section>
     <section id="content" class="hidden"></section>
     <section id="support" class="hidden"></section>
     <section id="apps" class="hidden"></section>

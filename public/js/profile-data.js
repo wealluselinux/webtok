@@ -95,10 +95,116 @@ async function resolveTargetAndLoad() {
   $("openUpload").classList.toggle("hidden", !isMe);
   $("p-actions-me").classList.toggle("hidden", !isMe);
   $("p-actions-other").classList.toggle("hidden", isMe);
-  if (!isMe) paintOtherFollowBtn();
+  if (!isMe) {
+    paintOtherFollowBtn();
+    loadBlockStatus();
+  }
 
   paintProfileHeader();
   await loadAccountData();
+}
+
+let isBlockedByMe = false;
+async function authFetchJson(url, opts = {}) {
+  const { data } = await sb.auth.getSession();
+  const tok = data?.session?.access_token;
+  if (!tok) { location.href = "/login"; return null; }
+  const r = await fetch(url, {
+    ...opts,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok, ...(opts.headers || {}) }
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error?.message || `Request failed (${r.status})`);
+  return j.data;
+}
+
+async function loadBlockStatus() {
+  const btn = $("btn-block-user");
+  if (!btn) return;
+  if (!user) { isBlockedByMe = false; btn.textContent = "Block"; return; }
+  try {
+    const st = await authFetchJson(`/api/users/${encodeURIComponent(targetId)}/block-status`);
+    isBlockedByMe = !!(st && st.blocked);
+    paintBlockBtn();
+  } catch {}
+}
+
+function paintBlockBtn() {
+  const btn = $("btn-block-user");
+  if (!btn) return;
+  btn.textContent = isBlockedByMe ? "Unblock" : "Block";
+  btn.className = "btn sm " + (isBlockedByMe ? "primary" : "tonal");
+  const msgBtn = $("btn-message-user");
+  if (msgBtn) msgBtn.classList.toggle("hidden", isBlockedByMe);
+}
+
+if ($("btn-block-user")) {
+  $("btn-block-user").onclick = async () => {
+    if (!user) return location.href = "/login";
+    const next = !isBlockedByMe;
+    if (next && typeof wtConfirm === "function") {
+      const ok = await wtConfirm({
+        title: `Block @${profile.username}?`,
+        message: "They won't be able to follow or message you, and any mutual follow will be removed.",
+        icon: "block",
+        confirmText: "Block",
+        danger: true
+      });
+      if (!ok) return;
+    }
+    try {
+      await authFetchJson(`/api/users/${encodeURIComponent(targetId)}/block`, {
+        method: "POST",
+        body: JSON.stringify({ blocked: next })
+      });
+      isBlockedByMe = next;
+      if (next) {
+        myFollowing.delete(targetId);
+        myFollowers.delete(targetId);
+        paintOtherFollowBtn();
+      }
+      paintBlockBtn();
+      await loadAccountData();
+    } catch (e) {
+      if (typeof wtAlert === "function") await wtAlert({ title: "Block failed", message: e.message });
+    }
+  };
+}
+
+if ($("btn-report-user")) {
+  $("btn-report-user").onclick = () => {
+    if (!user) return location.href = "/login";
+    $("rep-title").textContent = `Report @${profile.username}`;
+    $("rep-details").value = "";
+    $("rep-hint").textContent = "";
+    $("rep-submit").disabled = false;
+    $("reportUserDlg").showModal();
+  };
+}
+
+if ($("rep-submit")) {
+  $("rep-submit").onclick = async () => {
+    if (!user) return location.href = "/login";
+    const reason = $("rep-reason").value;
+    const details = $("rep-details").value.trim();
+    const hint = $("rep-hint");
+    $("rep-submit").disabled = true;
+    hint.textContent = "Analyzing report with AI…";
+    try {
+      const res = await authFetchJson(`/api/users/${encodeURIComponent(targetId)}/report`, {
+        method: "POST",
+        body: JSON.stringify({ reason, details })
+      });
+      $("reportUserDlg").close();
+      const msg = res.sentToStaff
+        ? `Report submitted (AI severity score: ${res.score}/5). It has been sent to Web Tok moderators & admins for review.`
+        : `Report recorded (AI severity score: ${res.score}/5). Score was below 3, so it was logged without escalating to staff.`;
+      if (typeof wtAlert === "function") await wtAlert({ title: "Report submitted", message: msg });
+    } catch (e) {
+      hint.textContent = e.message;
+      $("rep-submit").disabled = false;
+    }
+  };
 }
 
 function paintOtherFollowBtn() {

@@ -44,7 +44,9 @@
       </div>
       <div class="p-actions hidden" id="p-actions-other">
         <button class="btn primary sm" id="btn-follow-user">Follow</button>
-        <a class="btn tonal sm" href="/messages">Message</a>
+        <a class="btn tonal sm" id="btn-message-user" href="/messages">Message</a>
+        <button class="btn tonal sm" id="btn-block-user">Block</button>
+        <button class="btn sm" id="btn-report-user">Report</button>
       </div>
       <p class="p-bio" id="p-bio"></p>
     </div>
@@ -80,6 +82,33 @@
     <button class="btn icon" onclick="document.getElementById('followListDlg').close()">✕</button>
   </div>
   <div class="u-list" id="fl-list"></div>
+</dialog>
+
+<!-- Report User Modal -->
+<dialog id="reportUserDlg">
+  <div class="dlg-head">
+    <h2 id="rep-title">Report user</h2>
+    <button class="btn icon" onclick="document.getElementById('reportUserDlg').close()">✕</button>
+  </div>
+  <label class="fld">Reason
+    <select id="rep-reason">
+      <option value="Harassment or bullying">Harassment or bullying</option>
+      <option value="Spam or scam">Spam or scam</option>
+      <option value="Hate speech or slurs">Hate speech or slurs</option>
+      <option value="Inappropriate or explicit content">Inappropriate or explicit content</option>
+      <option value="Impersonation">Impersonation</option>
+      <option value="Threats or dangerous behavior">Threats or dangerous behavior</option>
+      <option value="Other">Other</option>
+    </select>
+  </label>
+  <label class="fld">Details (what happened?)
+    <textarea id="rep-details" rows="4" maxlength="1000" placeholder="Describe the issue clearly so our AI &amp; staff can review it…"></textarea>
+  </label>
+  <div class="hint" id="rep-hint"></div>
+  <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px">
+    <button type="button" class="btn sm" onclick="document.getElementById('reportUserDlg').close()">Cancel</button>
+    <button type="button" class="btn primary sm" id="rep-submit">Submit report</button>
+  </div>
 </dialog>
 
 <!-- Full-Screen Batch Upload Videos Modal -->

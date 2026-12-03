@@ -187,9 +187,15 @@ async function prepareRow(t, raw, uid, op) {
   if (t === "follows") {
     if (row.following_id === uid) throw new HttpError(400, "You can't follow yourself");
     if (!(await run("SELECT 1 FROM profiles WHERE id = ?", [row.following_id])).length) throw new HttpError(404, "User not found");
+    if ((await run("SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)", [uid, row.following_id, row.following_id, uid])).length) {
+      throw new HttpError(403, "You cannot follow a blocked user");
+    }
   }
   if (t === "messages") {
     str(row.body, 1, 1000, "message");
+    if ((await run("SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)", [uid, row.recipient_id, row.recipient_id, uid])).length) {
+      throw new HttpError(403, "Messaging is unavailable because one of you has blocked the other");
+    }
     const f = await run(`SELECT COUNT(*) n FROM follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)`, [uid, row.recipient_id, row.recipient_id, uid]);
     if (f[0].n < 2) throw new HttpError(403, "You can only message friends");
   }

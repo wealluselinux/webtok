@@ -5,7 +5,7 @@ const DEFAULT_ADMIN_REMOVAL_REASON = "We are resetting the Web Tok admin team an
 const STAFF_ROLES = ["moderator", "admin", "co_owner", "owner"];
 const ROLE_RANK = { user: 0, moderator: 1, admin: 2, co_owner: 3, owner: 4, system: 5 };
 
-module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS }) {
+module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS, NOTIF_ID = "00000000-0000-0000-0000-000000000001" }) {
   /* ---------- admin API ---------- */
   const needAdmin = req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
@@ -232,11 +232,156 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
   }));
   app.post("/api/admin/ban", wrap(async req => {
     const me = needAdmin(req);
+    if (me.role === "moderator") throw new HttpError(403, "Moderators can only set limits. Send a ban request up to an Admin or higher.");
     const t = await targetOf(req.body?.userId); mayAct(me, t);
     const banned = req.body?.banned === true, reason = String(req.body?.reason || "").slice(0, 200);
     await db.execute({ sql: "UPDATE users SET banned = ?, ban_reason = ?, sessions_valid_after = ? WHERE id = ?", args: [banned ? 1 : 0, banned ? reason : null, nowIso(), t.id] });
     forget(t.id); await log(me, banned ? "ban" : "unban", `${label(t)}${banned && reason ? ": " + reason : ""}`);
     return { data: true, error: null };
+  }));
+
+  /* ---------- Moderator -> Admin ban escalations & AI-triaged user reports ---------- */
+  async function notifyHigherStaff(msg) {
+    const ts = nowIso();
+    const higher = await run("SELECT id FROM users WHERE role IN ('admin', 'co_owner', 'owner') AND banned = 0");
+    for (const s of higher) {
+      await db.execute({ sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)", args: [NOTIF_ID, s.id, msg, ts] }).catch(() => {});
+    }
+  }
+
+  app.post("/api/admin/request-ban", wrap(async req => {
+    const me = needAdmin(req);
+    const t = await targetOf(req.body?.userId);
+    mayAct(me, t);
+    const reason = String(req.body?.reason || "").trim().slice(0, 300);
+    if (!reason) throw new HttpError(400, "Please provide a reason for the ban request.");
+    const reportId = req.body?.reportId ? String(req.body.reportId).trim() : null;
+    const id = crypto.randomUUID(), ts = nowIso();
+    await db.execute({
+      sql: "INSERT INTO ban_requests (id, requested_by, target_id, report_id, reason, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+      args: [id, me.uid, t.id, reportId, reason, "pending", ts, ts]
+    });
+    if (reportId) {
+      await db.execute({
+        sql: "UPDATE user_reports SET status = 'escalated', escalated_by = ?, escalated_reason = ?, updated_at = ? WHERE id = ?",
+        args: [me.uid, reason, ts, reportId]
+      });
+    }
+    await log(me, "request_ban", `${label(t)}: ${reason}`);
+    await notifyHigherStaff(`Ban request from moderator @${me.username || "staff"} for @${t.username || "user"}: ${reason}. Review in /admin under Reports.`);
+    return { data: { id, status: "pending" }, error: null };
+  }));
+
+  app.get("/api/admin/reports", wrap(async req => {
+    needAdmin(req);
+    const reports = await run(`
+      SELECT r.*,
+        rp.username AS reporter_username, rp.display_name AS reporter_display_name,
+        tp.username AS target_username, tp.display_name AS target_display_name, tu.role AS target_role, tu.banned AS target_banned, tu.restrictions AS target_restrictions,
+        ep.username AS escalated_by_username
+      FROM user_reports r
+      LEFT JOIN profiles rp ON rp.id = r.reporter_id
+      LEFT JOIN profiles tp ON tp.id = r.target_id
+      LEFT JOIN users tu ON tu.id = r.target_id
+      LEFT JOIN profiles ep ON ep.id = r.escalated_by
+      WHERE r.ai_score >= 3
+      ORDER BY CASE r.status WHEN 'escalated' THEN 1 WHEN 'pending_staff' THEN 2 ELSE 3 END, r.ai_score DESC, r.created_at DESC
+      LIMIT 100`);
+    reports.forEach(r => { r.target_restrictions = safeArr(r.target_restrictions); r.target_banned = !!r.target_banned; });
+    const banRequests = await run(`
+      SELECT b.*,
+        qp.username AS requester_username, qp.display_name AS requester_display_name, qu.role AS requester_role,
+        tp.username AS target_username, tp.display_name AS target_display_name, tu.role AS target_role, tu.banned AS target_banned
+      FROM ban_requests b
+      LEFT JOIN profiles qp ON qp.id = b.requested_by
+      LEFT JOIN users qu ON qu.id = b.requested_by
+      LEFT JOIN profiles tp ON tp.id = b.target_id
+      LEFT JOIN users tu ON tu.id = b.target_id
+      ORDER BY CASE b.status WHEN 'pending' THEN 1 ELSE 2 END, b.created_at DESC
+      LIMIT 100`);
+    banRequests.forEach(b => { b.target_banned = !!b.target_banned; });
+    return { data: { reports, banRequests }, error: null };
+  }));
+
+  app.post("/api/admin/reports/:id/resolve", wrap(async req => {
+    const me = needAdmin(req);
+    const id = String(req.params.id || "").trim();
+    const rep = (await run("SELECT * FROM user_reports WHERE id = ?", [id]))[0];
+    if (!rep) throw new HttpError(404, "Report not found");
+    const action = String(req.body?.action || "").trim().toLowerCase();
+    const note = String(req.body?.note || "").trim().slice(0, 300);
+    const ts = nowIso();
+    if (action === "dismiss") {
+      await db.execute({ sql: "UPDATE user_reports SET status = 'dismissed', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, note || null, ts, id] });
+      await log(me, "report_dismiss", `Report ${id} dismissed`);
+      return { data: { status: "dismissed" }, error: null };
+    }
+    const t = await targetOf(rep.target_id);
+    mayAct(me, t);
+    if (action === "limit") {
+      const list = [...new Set((Array.isArray(req.body?.restrictions) ? req.body.restrictions : []).filter(x => RESTRICTIONS.includes(x)))];
+      await db.execute({ sql: "UPDATE users SET restrictions = ? WHERE id = ?", args: [JSON.stringify(list), t.id] });
+      forget(t.id);
+      await db.execute({ sql: "UPDATE user_reports SET status = 'resolved', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, note || `Limited: ${list.join(", ") || "none"}`, ts, id] });
+      await log(me, "report_limit", `${label(t)}: ${list.join(", ") || "none"}`);
+      return { data: { status: "resolved" }, error: null };
+    }
+    if (action === "escalate") {
+      const escReason = note || rep.reason || "Escalated by moderator for ban review";
+      const reqId = crypto.randomUUID();
+      await db.execute({
+        sql: "INSERT INTO ban_requests (id, requested_by, target_id, report_id, reason, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+        args: [reqId, me.uid, t.id, id, escReason, "pending", ts, ts]
+      });
+      await db.execute({
+        sql: "UPDATE user_reports SET status = 'escalated', escalated_by = ?, escalated_reason = ?, updated_at = ? WHERE id = ?",
+        args: [me.uid, escReason, ts, id]
+      });
+      await log(me, "report_escalate", `${label(t)}: ${escReason}`);
+      await notifyHigherStaff(`Escalated report on @${t.username || "user"} (ban review requested): ${escReason}. Review in /admin under Reports.`);
+      return { data: { status: "escalated", banRequestId: reqId }, error: null };
+    }
+    if (action === "ban") {
+      if (me.role === "moderator") throw new HttpError(403, "Moderators cannot ban users directly; escalate the report to an Admin instead.");
+      const reason = note || rep.reason || "Violated community guidelines";
+      await db.execute({ sql: "UPDATE users SET banned = 1, ban_reason = ?, sessions_valid_after = ? WHERE id = ?", args: [reason.slice(0, 200), ts, t.id] });
+      forget(t.id);
+      await db.execute({ sql: "UPDATE user_reports SET status = 'resolved', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, `Banned: ${reason}`, ts, id] });
+      await log(me, "report_ban", `${label(t)}: ${reason}`);
+      return { data: { status: "resolved" }, error: null };
+    }
+    throw new HttpError(400, "Unknown report action");
+  }));
+
+  app.post("/api/admin/ban-requests/:id/resolve", wrap(async req => {
+    const me = needAdmin(req);
+    if (me.role === "moderator") throw new HttpError(403, "Only an Admin, Co-Owner, or Owner can approve or deny ban requests.");
+    const id = String(req.params.id || "").trim();
+    const br = (await run("SELECT * FROM ban_requests WHERE id = ?", [id]))[0];
+    if (!br) throw new HttpError(404, "Ban request not found");
+    const approve = req.body?.approve === true;
+    const note = String(req.body?.note || "").trim().slice(0, 300);
+    const ts = nowIso();
+    const t = await targetOf(br.target_id);
+    mayAct(me, t);
+    if (approve) {
+      const reason = (note || br.reason || "Approved moderator ban request").slice(0, 200);
+      await db.execute({ sql: "UPDATE users SET banned = 1, ban_reason = ?, sessions_valid_after = ? WHERE id = ?", args: [reason, ts, t.id] });
+      forget(t.id);
+      await db.execute({ sql: "UPDATE ban_requests SET status = 'approved', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, note || reason, ts, id] });
+      if (br.report_id) {
+        await db.execute({ sql: "UPDATE user_reports SET status = 'resolved', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, `Banned: ${reason}`, ts, br.report_id] });
+      }
+      await log(me, "ban_request_approved", `${label(t)}: ${reason}`);
+      return { data: { status: "approved" }, error: null };
+    } else {
+      await db.execute({ sql: "UPDATE ban_requests SET status = 'denied', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, note || "Denied", ts, id] });
+      if (br.report_id) {
+        await db.execute({ sql: "UPDATE user_reports SET status = 'resolved', reviewed_by = ?, resolution_note = ?, updated_at = ? WHERE id = ?", args: [me.uid, `Ban request denied${note ? ": " + note : ""}`, ts, br.report_id] });
+      }
+      await log(me, "ban_request_denied", `${label(t)}${note ? ": " + note : ""}`);
+      return { data: { status: "denied" }, error: null };
+    }
   }));
 
   /* ---------- Owner & Co-Owner account deletion (logged) ---------- */

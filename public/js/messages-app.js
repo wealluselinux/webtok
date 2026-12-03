@@ -71,7 +71,9 @@ function bubble(m, showSender=false){
   if(m.id!=null) wrap.dataset.mid=String(m.id);
   const d=document.createElement("div");d.className="m";
   const raw=(m.body||"").trim();
-  if(raw.startsWith("e2ee:v1:")){
+  if(m.poll){
+    renderGroupPollCard(d,m.poll);
+  } else if(raw.startsWith("e2ee:v1:")){
     d.textContent="🔒 Legacy encrypted message";
   } else {
     renderBubbleBody(d,m.body);
@@ -371,9 +373,12 @@ async function openGroupChat(g){
   cur=g; curType="group"; lastGroupMsgId=0; g.unread_count=0;
   document.body.classList.add("chatting");
   renderSidebarList();
-  const isOwner=g.created_by===me;
+  const isOwner=g.created_by===me && !g.is_staff;
+  const staffTag=g.is_staff?`<span class="staff-pill">Staff</span>`:"";
+  const invBtn=g.is_staff?"":`<button class="head-chip" id="btnInvMore"><span class="ms" style="font-size:16px">person_add</span>Invite</button>`;
+  const leaveBtn=g.is_staff?"":`<button class="head-chip" id="btnLeaveGrp">Leave</button>`;
   const ownerDelBtn=isOwner?`<button class="head-chip bad" id="btnDeleteGrp"><span class="ms" style="font-size:16px">delete</span>Delete</button>`:"";
-  $("chat").innerHTML=`<div id="head"><button id="back" aria-label="Back"><span class="ms">arrow_back</span></button>${groupAvatarHtml(g)}<div style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.name)}</div><div id="grpSubCount" style="font-size:12px;color:var(--muted);font-weight:500">${g.member_count||1} member${(g.member_count||1)===1?"":"s"}</div></div><div class="head-actions"><button class="head-chip p" id="btnCall"><span class="ms" style="font-size:16px">call</span>Call</button><button class="head-chip" id="btnMicTest" title="Test microphone"><span class="ms" style="font-size:16px">mic</span>Test Mic</button><button class="head-chip" id="btnMembers"><span class="ms" style="font-size:16px">group</span>Members</button><button class="head-chip" id="btnInvMore"><span class="ms" style="font-size:16px">person_add</span>Invite</button><button class="head-chip" id="btnLeaveGrp">Leave</button>${ownerDelBtn}</div></div>
+  $("chat").innerHTML=`<div id="head"><button id="back" aria-label="Back"><span class="ms">arrow_back</span></button>${groupAvatarHtml(g)}<div style="min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.name)}${staffTag}</div><div id="grpSubCount" style="font-size:12px;color:var(--muted);font-weight:500">${g.member_count||1} member${(g.member_count||1)===1?"":"s"}</div></div><div class="head-actions"><button class="head-chip p" id="btnCall"><span class="ms" style="font-size:16px">call</span>Call</button><button class="head-chip" id="btnMicTest" title="Test microphone"><span class="ms" style="font-size:16px">mic</span>Test Mic</button><button class="head-chip" id="btnGrpPoll" title="Create a vote"><span class="ms" style="font-size:16px">poll</span>Vote</button><button class="head-chip" id="btnMembers"><span class="ms" style="font-size:16px">group</span>Members</button>${invBtn}${leaveBtn}${ownerDelBtn}</div></div>
   <div id="callBar" class="hidden"></div>
   <div id="msgs"><div class="m3-loader"><div class="m3-wave"><svg viewBox="0 0 160 14" fill="none"><path d="M0 7 Q10 1 20 7 T40 7 T60 7 T80 7 T100 7 T120 7 T140 7 T160 7" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round"/></svg></div></div></div>
   <div id="stkPanel" class="hidden"></div>
@@ -381,8 +386,9 @@ async function openGroupChat(g){
   $("back").onclick=()=>{stopGroupPoll();document.body.classList.remove("chatting");cur=null;curType=null};
   $("btnCall").onclick=()=>{if(callGroupId===g.id)leaveCall();else joinCall(g.id);};
   $("btnMicTest").onclick=()=>openMicTest();
+  $("btnGrpPoll").onclick=()=>openGroupPollModal(g);
   $("btnMembers").onclick=()=>openGroupMembers(g);
-  $("btnLeaveGrp").onclick=async()=>{
+  if($("btnLeaveGrp")) $("btnLeaveGrp").onclick=async()=>{
     const ok=await wtConfirm({title:"Leave group?",message:`Are you sure you want to leave "${g.name}"?`,icon:"logout",confirmText:"Leave",danger:true});
     if(!ok)return;
     if(callGroupId===g.id) leaveCall();
@@ -404,7 +410,7 @@ async function openGroupChat(g){
       }catch(err){await wtAlert({title:"Couldn't delete group",message:err.message});}
     };
   }
-  $("btnInvMore").onclick=()=>openInviteMore(g);
+  if($("btnInvMore")) $("btnInvMore").onclick=()=>openInviteMore(g);
   if(!callGroupId){ try{const cs=await api(`/api/groups/${encodeURIComponent(g.id)}/call`);callState=cs;}catch{} }
   renderCallUI();
 
@@ -436,15 +442,23 @@ async function openGroupChat(g){
   groupPoll=setInterval(async()=>{
     if(curType!=="group"||!cur||cur.id!==g.id||document.hidden)return;
     try{
-      const [newer,reads]=await Promise.all([
+      const hasPolls=!!$("msgs")?.querySelector(".poll-msg");
+      const [newer,reads,polls]=await Promise.all([
         api(`/api/groups/${encodeURIComponent(g.id)}/messages?after=${lastGroupMsgId}`),
-        api(`/api/groups/${encodeURIComponent(g.id)}/reads`).catch(()=>null)
+        api(`/api/groups/${encodeURIComponent(g.id)}/reads`).catch(()=>null),
+        hasPolls?api(`/api/groups/${encodeURIComponent(g.id)}/polls`).catch(()=>null):null
       ]);
       if(newer.length){
         const em=$("msgs").querySelector(".empty"); if(em) em.remove();
         newer.forEach(m=>{if(m.id>lastGroupMsgId){bubble(m,true);lastGroupMsgId=m.id}});
       }
       if(reads?.memberReads) updateGroupReceipts(reads.memberReads);
+      if(Array.isArray(polls)){
+        polls.forEach(p=>{
+          const el=$("msgs")?.querySelector(`.poll-msg[data-poll-id="${CSS.escape(p.id)}"]`);
+          if(el) renderGroupPollCard(el,p);
+        });
+      }
     }catch{}
   },3000);
 }
@@ -533,7 +547,7 @@ function renderSidebarList(){
         const e=document.createElement("div");
         e.className="fr"+(curType==="group"&&cur?.id===g.id?" on":"");
         const callTag=g.call_count?` · ${g.call_count} in call`:"";
-        e.innerHTML=`${groupAvatarHtml(g)}<div class="fr-meta"><div class="fr-name">${esc(g.name)}</div><div class="fr-sub">${g.member_count||1} member${(g.member_count||1)===1?"":"s"}${callTag}</div></div>${g.unread_count?`<span class="u-badge">${g.unread_count}</span>`:""}`;
+        e.innerHTML=`${groupAvatarHtml(g)}<div class="fr-meta"><div class="fr-name">${esc(g.name)}${g.is_staff?'<span class="staff-pill">Staff</span>':""}</div><div class="fr-sub">${g.member_count||1} member${(g.member_count||1)===1?"":"s"}${callTag}</div></div>${g.unread_count?`<span class="u-badge">${g.unread_count}</span>`:""}`;
         e.onclick=()=>openGroupChat(g);
         fl.appendChild(e);
       });
@@ -658,3 +672,70 @@ async function loadGroupsAndInvites(){
     else{unreadBySender[m.sender_id]=1;renderSidebarList()}
   }).subscribe();
 })();
+
+function renderGroupPollCard(d,poll){
+  d.classList.add("poll-msg");
+  d.dataset.pollId=poll.id;
+  const total=Number(poll.totalVotes||0);
+  const optsHtml=(poll.options||[]).map((opt,idx)=>{
+    const cnt=Number((poll.counts||[])[idx]||0);
+    const pct=total>0?Math.round((cnt/total)*100):0;
+    const isMine=poll.myVote===idx;
+    return `<button type="button" class="poll-opt${isMine?" mine":""}" data-idx="${idx}" ${poll.ended?"disabled":""}>
+      <span class="poll-bar" style="width:${pct}%"></span>
+      <span class="poll-opt-lbl">${isMine?'<span class="ms" style="font-size:15px">check_circle</span>':""}${esc(opt)}</span>
+      <span class="poll-opt-pct">${cnt} (${pct}%)</span>
+    </button>`;
+  }).join("");
+  const endText=poll.ended?"Ended":(poll.ends_at?`Ends ${new Date(poll.ends_at).toLocaleString()}`:"Open vote");
+  d.innerHTML=`<div class="poll-q">${esc(poll.question)}</div><div class="poll-opts">${optsHtml}</div><div class="poll-meta"><span>${total} vote${total===1?"":"s"}</span><span>${esc(endText)}</span></div>`;
+  d.querySelectorAll(".poll-opt").forEach(btn=>{
+    btn.onclick=async()=>{
+      if(poll.ended) return;
+      const idx=Number(btn.dataset.idx);
+      btn.disabled=true;
+      try{
+        const updated=await api(`/api/groups/${encodeURIComponent(poll.group_id)}/polls/${encodeURIComponent(poll.id)}/vote`,{method:"POST",body:JSON.stringify({optionIdx:idx})});
+        renderGroupPollCard(d,updated);
+      }catch(err){
+        btn.disabled=false;
+        await wtAlert({title:"Couldn't vote",message:err.message});
+      }
+    };
+  });
+}
+
+function openGroupPollModal(g){
+  $("gpQuestion").value="";
+  $("gpHint").textContent="";
+  $("gpDur").value="0";
+  $("gpOpts").innerHTML=`<input class="dlg-inp gp-opt" maxlength="60" placeholder="Option 1" style="margin-bottom:0"><input class="dlg-inp gp-opt" maxlength="60" placeholder="Option 2" style="margin-bottom:0">`;
+  $("gpAddOpt").onclick=()=>{
+    const cnt=$("gpOpts").querySelectorAll(".gp-opt").length;
+    if(cnt>=6){$("gpHint").textContent="Maximum 6 options.";return;}
+    const inp=document.createElement("input");
+    inp.className="dlg-inp gp-opt";inp.maxLength=60;inp.placeholder=`Option ${cnt+1}`;inp.style.marginBottom="0";
+    $("gpOpts").appendChild(inp);
+  };
+  $("gpCreate").disabled=false;
+  $("gpCreate").onclick=async()=>{
+    const question=$("gpQuestion").value.trim();
+    const options=[...$("gpOpts").querySelectorAll(".gp-opt")].map(x=>x.value.trim()).filter(Boolean);
+    const durationMinutes=Number($("gpDur").value)||0;
+    if(!question){$("gpHint").textContent="Enter a question.";return;}
+    if(options.length<2){$("gpHint").textContent="Enter at least 2 options.";return;}
+    $("gpCreate").disabled=true;
+    $("gpHint").textContent="";
+    try{
+      const m=await api(`/api/groups/${encodeURIComponent(g.id)}/polls`,{method:"POST",body:JSON.stringify({question,options,durationMinutes})});
+      $("grpPollDlg").close();
+      const em=$("msgs")?.querySelector(".empty"); if(em) em.remove();
+      if(m && m.id>lastGroupMsgId){bubble(m,true);lastGroupMsgId=m.id;}
+    }catch(err){
+      $("gpHint").textContent=err.message;
+      $("gpCreate").disabled=false;
+    }
+  };
+  $("grpPollDlg").showModal();
+  $("gpQuestion").focus();
+}
