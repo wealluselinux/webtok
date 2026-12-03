@@ -51,7 +51,7 @@
         } catch {}
       }
 
-      if (role === "admin" || role === "owner") {
+      if (["moderator", "admin", "co_owner", "owner"].includes(role)) {
         if (adm) adm.classList.remove("hidden");
         else {
           const a = document.createElement("a");
@@ -92,7 +92,7 @@
         const j = await r.json().catch(() => ({}));
         if (r.ok && j?.data?.role) role = j.data.role;
       } catch {}
-      if (!["admin", "owner"].includes(role)) return;
+      if (!["moderator", "admin", "co_owner", "owner"].includes(role)) return;
 
       const wrap = document.createElement("div");
       wrap.id = "wtAdminToolsWrap";
@@ -118,7 +118,7 @@
           <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
         </div>
         <div id="admCoinHint" style="font-size:13px"></div>`;
-      wrap.appendChild(coinCard);
+      if (["admin", "co_owner", "owner"].includes(role)) wrap.appendChild(coinCard);
 
       async function grantSelfCoins(amt) {
         const hint = coinCard.querySelector("#admCoinHint");
@@ -145,7 +145,161 @@
         btn.onclick = () => grantSelfCoins(Number(btn.dataset.amt || 0));
       });
 
-      // Owner-only controls: Economy Reset + Remove Some/All Admins & Notify
+      // Staff Roles Manager (Owner & Co-Owner)
+      if (["owner", "co_owner"].includes(role)) {
+        const roleCard = document.createElement("div");
+        roleCard.id = "wtStaffRolesCard";
+        roleCard.className = "card";
+        roleCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(168,85,247,.35)";
+        roleCard.innerHTML = `
+          <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+            <span class="ms fill" style="color:#c084fc">shield_person</span>Assign Staff Roles (Co-Owner, Admin, Moderator)
+          </b>
+          <div style="font-size:13px;color:var(--muted)">Assign Moderators, Admins, or 1 Co-Owner (max 1 Co-Owner at a time).</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input type="text" id="wtRoleUser" placeholder="@username" style="flex:1;min-width:150px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <select id="wtRoleSel" style="background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+              <option value="moderator">Moderator</option>
+              <option value="admin">Admin</option>
+              ${role === "owner" ? '<option value="co_owner">Co-Owner (Max 1)</option>' : ''}
+              <option value="user">Regular User (Demote)</option>
+            </select>
+            <button type="button" class="btn primary sm" id="wtRoleSaveBtn">Set Role</button>
+          </div>
+          <div id="wtRoleHint" style="font-size:13px"></div>`;
+        wrap.appendChild(roleCard);
+
+        roleCard.querySelector("#wtRoleSaveBtn").onclick = async () => {
+          const username = roleCard.querySelector("#wtRoleUser").value.trim();
+          const targetRole = roleCard.querySelector("#wtRoleSel").value;
+          const hint = roleCard.querySelector("#wtRoleHint");
+          if (!username) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = "Enter a @username."; return; }
+          hint.style.color = "var(--muted)"; hint.textContent = "Updating role...";
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/set-role", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+              body: JSON.stringify({ username, role: targetRole })
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Failed to update role");
+            hint.style.color = "var(--ok, #34d399)";
+            hint.textContent = `Updated @${j.data.username} to ${j.data.role}.`;
+          } catch (e) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = e.message;
+          }
+        };
+      }
+
+      // Video Limit Warnings & Top Uploaders Storage Cleanup (All Staff can warn; Owner/Co-Owner can change limit & bulk delete)
+      const vidCard = document.createElement("div");
+      vidCard.id = "wtVideoLimitCard";
+      vidCard.className = "card";
+      vidCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(56,189,248,.35)";
+      vidCard.innerHTML = `
+        <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+          <span class="ms fill" style="color:#38bdf8">video_library</span>Video Limit Warnings & Storage Cleanup
+        </b>
+        <div id="wtVidSummary" style="font-size:13px;color:var(--muted)">Loading upload stats...</div>
+        ${["owner", "co_owner"].includes(role) ? `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <label style="font-size:13px">Auto-warn threshold:</label>
+          <input type="number" id="wtVidLimInput" min="5" max="1000" value="50" style="width:100px;background:var(--surface);border:0;border-radius:999px;padding:8px 12px;color:var(--text);font:inherit">
+          <button type="button" class="btn tonal sm" id="wtVidLimBtn">Save Limit</button>
+        </div>` : ""}
+        <div id="wtTopUploaders" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto;font-size:13px"></div>
+        <div id="wtVidHint" style="font-size:13px"></div>`;
+      wrap.appendChild(vidCard);
+
+      async function loadVideoStats() {
+        const sumEl = vidCard.querySelector("#wtVidSummary");
+        const listEl = vidCard.querySelector("#wtTopUploaders");
+        try {
+          const t = await getAdminToken();
+          const r = await fetch("/api/admin/video-stats", { headers: { Authorization: "Bearer " + t } });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
+          const d = j.data || {};
+          sumEl.textContent = `Total videos: ${Number(d.totalVideos || 0).toLocaleString()} • Auto-warning triggers at ${d.videoLimit || 50} videos per user.`;
+          const limInp = vidCard.querySelector("#wtVidLimInput");
+          if (limInp) limInp.value = d.videoLimit || 50;
+          const rows = d.topUploaders || [];
+          if (!rows.length) { listEl.innerHTML = '<span style="color:var(--muted)">No videos uploaded yet.</span>'; return; }
+          listEl.innerHTML = rows.map(u => `
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;background:var(--surface)">
+              <b>@${String(u.username || "?").replace(/</g, "&lt;")}</b>
+              <span style="padding:2px 8px;border-radius:999px;background:${Number(u.video_count) >= (d.videoLimit || 50) ? '#e11d48' : 'rgba(255,255,255,.12)'};color:#fff;font-size:12px">${u.video_count} videos</span>
+              <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn tonal sm wt-warn-up" data-uid="${u.id}">Warn</button>
+                ${["owner", "co_owner"].includes(role) ? `
+                <button type="button" class="btn tonal sm wt-trim-up" data-uid="${u.id}" data-keep="25">Keep 25</button>
+                <button type="button" class="btn sm wt-purge-up" data-uid="${u.id}" style="background:#e11d48;color:#fff">Delete All</button>` : ""}
+              </span>
+            </div>`).join("");
+
+          listEl.querySelectorAll(".wt-warn-up").forEach(btn => {
+            btn.onclick = async () => {
+              const hint = vidCard.querySelector("#wtVidHint");
+              try {
+                const tok2 = await getAdminToken();
+                const resp = await fetch("/api/admin/warn-uploader", {
+                  method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok2 },
+                  body: JSON.stringify({ userId: btn.dataset.uid })
+                });
+                const resj = await resp.json().catch(() => ({}));
+                if (!resp.ok || resj.error) throw new Error(resj.error?.message || "Failed");
+                hint.style.color = "var(--ok, #34d399)";
+                hint.textContent = `Sent video-limit warning DM to @${resj.data.username} (${resj.data.count} videos).`;
+              } catch (e) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = e.message; }
+            };
+          });
+          listEl.querySelectorAll(".wt-trim-up, .wt-purge-up").forEach(btn => {
+            btn.onclick = async () => {
+              const keepCount = Number(btn.dataset.keep || 0);
+              const labelTxt = keepCount > 0 ? `keep only their newest ${keepCount} videos and delete the rest` : "DELETE ALL videos from this user";
+              if (!confirm(`Are you sure you want to ${labelTxt}?`)) return;
+              const hint = vidCard.querySelector("#wtVidHint");
+              try {
+                const tok2 = await getAdminToken();
+                const resp = await fetch("/api/admin/purge-user-videos", {
+                  method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok2 },
+                  body: JSON.stringify({ userId: btn.dataset.uid, keepCount, notifyUser: true })
+                });
+                const resj = await resp.json().catch(() => ({}));
+                if (!resp.ok || resj.error) throw new Error(resj.error?.message || "Failed");
+                hint.style.color = "var(--ok, #34d399)";
+                hint.textContent = `Deleted ${resj.data.deletedCount} video(s) from DB + R2 (${resj.data.remaining} remaining).`;
+                loadVideoStats();
+              } catch (e) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = e.message; }
+            };
+          });
+        } catch (e) { sumEl.textContent = e.message; }
+      }
+      loadVideoStats();
+
+      const limBtn = vidCard.querySelector("#wtVidLimBtn");
+      if (limBtn) {
+        limBtn.onclick = async () => {
+          const hint = vidCard.querySelector("#wtVidHint");
+          const limitVal = Number(vidCard.querySelector("#wtVidLimInput").value || 50);
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/video-limit", {
+              method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+              body: JSON.stringify({ limit: limitVal })
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
+            hint.style.color = "var(--ok, #34d399)";
+            hint.textContent = `Auto-warning limit updated to ${j.data.videoLimit} videos.`;
+            loadVideoStats();
+          } catch (e) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = e.message; }
+        };
+      }
+
+      // Owner-only controls: Economy Reset + Remove Some/All Admins & Notify + Danger Zone Delete Everyone
       if (role === "owner") {
         // Card B: Economy Reset (0 - 100 Tok Coins)
         const ecoCard = document.createElement("div");
@@ -297,6 +451,57 @@
 
         rmCard.querySelector("#wtRmSelBtn").onclick = () => runAdminRemoval(false);
         rmCard.querySelector("#wtRmAllBtn").onclick = () => runAdminRemoval(true);
+
+        // Card D: Danger Zone - Delete Everyone / Wipe All Videos (Owner Only)
+        const wipeCard = document.createElement("div");
+        wipeCard.id = "wtOwnerWipeCard";
+        wipeCard.className = "card";
+        wipeCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(225,29,72,.55)";
+        wipeCard.innerHTML = `
+          <b style="font-size:17px;display:flex;align-items:center;gap:8px">
+            <span class="ms fill" style="color:#e11d48">delete_forever</span>Danger Zone: Delete Everyone / Wipe Storage (Owner Only)
+          </b>
+          <div style="font-size:13px;color:var(--muted)">Type <b>DELETE EVERYONE</b> to confirm. Staff accounts (Owner, Co-Owner, Admins, Moderators) are always preserved.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="wtWipeMode" style="background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+              <option value="videos_only">Delete ALL Videos (Keep User Accounts)</option>
+              <option value="accounts_and_videos">Delete ALL Non-Staff Accounts & Their Videos</option>
+            </select>
+            <input type="text" id="wtWipeConfirm" placeholder='Type "DELETE EVERYONE"' style="flex:1;min-width:170px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <button type="button" class="btn sm" id="wtWipeBtn" style="background:#be123c;color:#fff">Execute Wipe</button>
+          </div>
+          <div id="wtWipeHint" style="font-size:13px"></div>`;
+        wrap.appendChild(wipeCard);
+
+        wipeCard.querySelector("#wtWipeBtn").onclick = async () => {
+          const mode = wipeCard.querySelector("#wtWipeMode").value;
+          const confirmText = wipeCard.querySelector("#wtWipeConfirm").value.trim();
+          const hint = wipeCard.querySelector("#wtWipeHint");
+          if (confirmText !== "DELETE EVERYONE") {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = 'Type "DELETE EVERYONE" exactly to confirm.';
+            return;
+          }
+          if (!confirm(`FINAL WARNING: Run "${mode === "videos_only" ? "Delete ALL Videos" : "Delete ALL Non-Staff Accounts & Videos"}"? This cannot be undone.`)) return;
+          hint.style.color = "var(--muted)";
+          hint.textContent = "Running wipe and cleaning R2 storage...";
+          try {
+            const t = await getAdminToken();
+            const r = await fetch("/api/admin/delete-everyone", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+              body: JSON.stringify({ mode, confirmText })
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || j.error) throw new Error(j.error?.message || "Wipe failed");
+            hint.style.color = "var(--ok, #34d399)";
+            hint.textContent = `Wipe complete: deleted ${j.data.deletedUsers} account(s) and ${j.data.deletedVideos} video(s).`;
+            loadVideoStats();
+          } catch (e) {
+            hint.style.color = "var(--bad, #fb7185)";
+            hint.textContent = e.message;
+          }
+        };
       }
 
       app.insertBefore(wrap, app.firstChild);

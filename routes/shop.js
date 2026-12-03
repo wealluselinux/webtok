@@ -183,7 +183,7 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
     if (!uid) return { data: [], isAdmin: false, error: null };
     await ensureTables();
     const rows = await run("SELECT id, name, url, logo_url, created_at FROM user_computer_apps WHERE user_id = ? ORDER BY created_at ASC", [uid]);
-    const isAdmin = ["admin", "owner"].includes(req.wt?.role);
+    const isAdmin = ["moderator", "admin", "co_owner", "owner"].includes(req.wt?.role);
     return { data: rows, isAdmin, error: null };
   }));
 
@@ -336,7 +336,7 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
 
   app.get("/api/admin/economy-status", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    if (!["admin", "co_owner", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
     const eco = await getEconomyState();
     return { data: eco, error: null };
   }));
@@ -399,7 +399,7 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
 
   app.post("/api/admin/tok-coins", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    if (!["admin", "co_owner", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
     await ensureTables();
     const rawAmt = Number(req.body?.amount);
     const amount = Math.floor(rawAmt);
