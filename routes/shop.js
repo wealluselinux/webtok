@@ -6,6 +6,34 @@ const COMMENT_REWARD = 15;
 const CUSTOM_PRICE = 130;
 const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
 
+const SANTA_HAT_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90">
+    <path d="M18 68 C26 26, 62 12, 92 34 C99 39, 104 48, 106 58 C88 46, 70 46, 54 68 Z" fill="#dc2626"/>
+    <path d="M22 66 C34 32, 62 20, 88 38" fill="none" stroke="#b91c1c" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+    <circle cx="105" cy="58" r="11" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+    <rect x="12" y="60" width="84" height="18" rx="9" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+  </svg>`
+);
+
+const CHRISTMAS_BUNDLE_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+    <circle cx="60" cy="60" r="54" fill="#0f172a"/>
+    <circle cx="60" cy="60" r="50" fill="none" stroke="#dc2626" stroke-width="5" stroke-dasharray="14 10"/>
+    <circle cx="60" cy="60" r="44" fill="none" stroke="#16a34a" stroke-width="4" stroke-dasharray="10 12"/>
+    <ellipse cx="60" cy="100" rx="44" ry="14" fill="#f8fafc"/>
+    <circle cx="60" cy="84" r="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <circle cx="60" cy="61" r="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <circle cx="56" cy="58" r="1.8" fill="#0f172a"/><circle cx="64" cy="58" r="1.8" fill="#0f172a"/>
+    <polygon points="60,60 72,63 60,65" fill="#f97316"/>
+    <rect x="49" y="69" width="22" height="5" rx="2.5" fill="#dc2626"/>
+    <path d="M46 51 C50 32, 68 26, 79 38 C70 39, 64 44, 62 51 Z" fill="#dc2626"/>
+    <rect x="44" y="48" width="28" height="6" rx="3" fill="#ffffff"/>
+    <circle cx="81" cy="40" r="4" fill="#ffffff"/>
+    <circle cx="24" cy="28" r="4" fill="#ef4444"/><circle cx="42" cy="18" r="4" fill="#22c55e"/>
+    <circle cx="78" cy="18" r="4" fill="#facc15"/><circle cx="96" cy="28" r="4" fill="#38bdf8"/>
+  </svg>`
+);
+
 const TURKEY_ART_SVG = "data:image/svg+xml;utf8," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
     <g opacity="0.95">
@@ -33,35 +61,38 @@ const CATALOG = [
   { id: "av_sakura_bloom", slot: "avatar", name: "Sakura Frame", desc: "Soft blossom frame with rosy petal glow.", price: 80, style: "sakura", color: "#ff9ed2", icon: "local_florist" },
   { id: "av_gold_crown", slot: "avatar", name: "Golden Crown Frame", desc: "Royal gold frame with a floating crown crest.", price: 90, style: "crown", color: "#ffca28", icon: "workspace_premium" },
   { id: "av_cyber_glitch", slot: "avatar", name: "Cyber Glitch Frame", desc: "Electric cyan & magenta cyber frame.", price: 110, style: "cyber", color: "#4dd0e1", icon: "bolt" },
-  { id: "av_turkey_leaves", slot: "avatar", name: "Turkey Leaves Frame", desc: "Thanksgiving picture frame with autumn fall leaves & turkey crest.", price: 115, style: "turkey", color: "#d97706", icon: "eco", sprite: TURKEY_ART_SVG, limited: true },
+  { id: "av_christmas_hat", slot: "avatar", name: "Christmas Hat Frame", desc: "Festive Christmas ring around your profile picture topped with a Santa hat (December exclusive).", price: 115, style: "christmas", color: "#dc2626", icon: "ac_unit", sprite: SANTA_HAT_SVG, limited: true },
+  { id: "av_turkey_leaves", slot: "avatar", name: "Turkey Leaves Frame", desc: "Thanksgiving picture frame with autumn fall leaves & turkey crest.", price: 115, style: "turkey", color: "#d97706", icon: "eco", sprite: TURKEY_ART_SVG, limited: true, retired: true },
   { id: "av_capri_frame", slot: "avatar", name: "Capri Glitch Frame", desc: "Limited-time crimson-magenta & neon-green Capri frame with mini Capri sprite.", price: 80, style: "capri", color: "#ff1744", icon: "auto_awesome", sprite: "/images/capri_assets/grin.webp", limited: true, retired: true },
 
   { id: "pr_aurora_glow", slot: "profile", name: "Aurora Card Glow", desc: "Iridescent aurora border and ambient glow on your profile card.", price: 70, style: "aurora", color: "#a8dab5", icon: "nights_stay" },
   { id: "pr_emerald_wave", slot: "profile", name: "Emerald Wave", desc: "Mint-emerald expressive trim and crest on your profile card.", price: 85, style: "emerald", color: "#66bb6a", icon: "waves" },
   { id: "pr_retro_arcade", slot: "profile", name: "Arcade Neon", desc: "Retro arcade neon outline and gamer badge on your profile.", price: 95, style: "arcade", color: "#f48fb1", icon: "sports_esports" },
   { id: "pr_vip_badge", slot: "profile", name: "Creator Crest", desc: "Bold Material You creator crest & gold accent border.", price: 100, style: "crest", color: "#ffd58a", icon: "verified" },
-  { id: "pr_turkey_card", slot: "profile", name: "Fall Leaves Profile Frame", desc: "Thanksgiving profile frame lined with colorful fall leaves along the bottom.", price: 120, style: "turkey", color: "#b45309", icon: "eco", sprite: TURKEY_ART_SVG, limited: true },
+  { id: "pr_christmas_snow", slot: "profile", name: "Christmas Snow & Lights Card", desc: "Piled snow along the bottom, glowing Christmas lights all around your profile card, and a cute snowman (December exclusive).", price: 125, style: "christmas", color: "#16a34a", icon: "ac_unit", sprite: CHRISTMAS_BUNDLE_SVG, limited: true },
+  { id: "pr_turkey_card", slot: "profile", name: "Fall Leaves Profile Frame", desc: "Thanksgiving profile frame lined with colorful fall leaves along the bottom.", price: 120, style: "turkey", color: "#b45309", icon: "eco", sprite: TURKEY_ART_SVG, limited: true, retired: true },
   { id: "pr_capri_card", slot: "profile", name: "Capri Profile Card", desc: "Limited-time crimson & neon-green Capri glitch border with Capri crest.", price: 85, style: "capri", color: "#00e676", icon: "bolt", sprite: "/images/capri_assets/glitch.webp", limited: true, retired: true },
 
   { id: "bn_neon_spotlight", slot: "banner", name: "Spotlight Banner", desc: "Glowing Material You top banner on any video you choose.", price: 75, style: "spotlight", color: "#d0bcff", icon: "auto_awesome" },
   { id: "bn_gold_premiere", slot: "banner", name: "Gold Premiere Banner", desc: "Royal gold premiere ribbon banner for your featured video.", price: 95, style: "premiere", color: "#ffca28", icon: "workspace_premium" },
   { id: "bn_cyber_ticker", slot: "banner", name: "Cyber Neon Banner", desc: "Electric cyan & pink neon banner across the top of your video.", price: 105, style: "cyber", color: "#4dd0e1", icon: "bolt" },
-  { id: "bn_turkey_banner", slot: "banner", name: "Harvest Turkey Banner", desc: "Warm Thanksgiving autumn-leaf & turkey banner for your featured video.", price: 110, style: "turkey", color: "#d97706", icon: "eco", sprite: TURKEY_ART_SVG, limited: true },
+  { id: "bn_christmas_lights", slot: "banner", name: "Christmas Lights Banner", desc: "Glowing string of colorful Christmas lights across your featured video (December exclusive).", price: 105, style: "christmas", color: "#dc2626", icon: "ac_unit", sprite: CHRISTMAS_BUNDLE_SVG, limited: true },
+  { id: "bn_turkey_banner", slot: "banner", name: "Harvest Turkey Banner", desc: "Warm Thanksgiving autumn-leaf & turkey banner for your featured video.", price: 110, style: "turkey", color: "#d97706", icon: "eco", sprite: TURKEY_ART_SVG, limited: true, retired: true },
   { id: "bn_capri_banner", slot: "banner", name: "Capri Video Banner", desc: "Limited-time crimson-magenta & neon-green Capri banner for your video.", price: 85, style: "capri", color: "#ff1744", icon: "auto_awesome", sprite: "/images/capri_assets/idle.webp", limited: true, retired: true }
 ];
 
 const BUNDLES = [
   {
-    id: "turkey_bundle",
-    name: "Turkey Bundle",
-    desc: "Limited-time 3-day Thanksgiving set with fall leaves: Turkey Leaves Picture Frame, Fall Leaves Profile Frame (leaves along the bottom), and Harvest Turkey Video Banner!",
-    price: 300,
-    style: "turkey",
-    color: "#d97706",
-    accent: "#dc2626",
-    expiresAt: "2026-11-29T20:40:00Z",
-    preview: TURKEY_ART_SVG,
-    items: ["av_turkey_leaves", "pr_turkey_card", "bn_turkey_banner"]
+    id: "christmas_bundle",
+    name: "Christmas Bundle",
+    desc: "All-December Holiday Set: Christmas Hat & Festive Ring Picture Frame, Snow & Christmas Lights Profile Card with Snowman, and Christmas Lights Video Banner!",
+    price: 260,
+    style: "christmas",
+    color: "#dc2626",
+    accent: "#16a34a",
+    expiresAt: "2026-12-31T23:59:59Z",
+    preview: CHRISTMAS_BUNDLE_SVG,
+    items: ["av_christmas_hat", "pr_christmas_snow", "bn_christmas_lights"]
   },
   {
     id: "capri_bundle",
@@ -711,6 +742,43 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
       return ow ? { ...cat, ...ow } : (cat || null);
     };
     return { data: { avatar: find(eq.avatar_deco), profile: find(eq.profile_deco) }, error: null };
+  }));
+
+
+  app.get("/api/shop/equipped-batch", wrap(async req => {
+    await ensureTables();
+    const rawIds = String(req.query.ids || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 100);
+    const rawUsers = String(req.query.usernames || "").split(",").map(s => s.replace(/^@+/, "").trim().toLowerCase()).filter(Boolean).slice(0, 100);
+    const idSet = new Set(rawIds);
+    const unameToId = {};
+    if (rawUsers.length) {
+      const uph = rawUsers.map(() => "?").join(",");
+      const profs = await run(`SELECT id, LOWER(username) AS uname FROM profiles WHERE LOWER(username) IN (${uph})`, rawUsers);
+      profs.forEach(p => { if (p.id && p.uname) { idSet.add(p.id); unameToId[p.uname] = p.id; } });
+    }
+    const uids = [...idSet].slice(0, 100);
+    if (!uids.length) return { data: { byId: {}, byUsername: {} }, error: null };
+    const ph = uids.map(() => "?").join(",");
+    const [eqRows, ownedRows, profRows] = await Promise.all([
+      run(`SELECT user_id, avatar_deco, profile_deco FROM user_equipped_decos WHERE user_id IN (${ph})`, uids),
+      run(`SELECT user_id, item_id, slot, name, is_custom, image_url, color, style, icon FROM user_shop_items WHERE user_id IN (${ph}) AND slot = 'avatar'`, uids),
+      run(`SELECT id, LOWER(username) AS uname FROM profiles WHERE id IN (${ph})`, uids)
+    ]);
+    const idToUname = {};
+    profRows.forEach(p => { if (p.id && p.uname) idToUname[p.id] = p.uname; });
+    const byId = {};
+    const byUsername = {};
+    eqRows.forEach(eq => {
+      if (!eq.avatar_deco) return;
+      const cat = CATALOG.find(x => x.id === eq.avatar_deco);
+      const ow = ownedRows.find(x => x.user_id === eq.user_id && x.item_id === eq.avatar_deco);
+      const av = ow ? { ...cat, ...ow } : (cat || null);
+      if (!av) return;
+      byId[eq.user_id] = av;
+      const un = idToUname[eq.user_id];
+      if (un) byUsername[un] = av;
+    });
+    return { data: { byId, byUsername }, error: null };
   }));
 
   require("./community")({ app, db, run, wrap, uidFrom, HttpError, nowIso, getWallet, catalog: CATALOG });
