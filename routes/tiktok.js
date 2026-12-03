@@ -161,6 +161,109 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     };
   }));
 
+  function extractYouTubeId(rawUrl) {
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { return null; }
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(host)) return null;
+    let id = "";
+    let isShort = false;
+    if (host.includes("youtu.be")) {
+      id = parsed.pathname.replace(/^\/+/, "").split("/")[0];
+    } else if (/^\/shorts\/([A-Za-z0-9_-]{11})/i.test(parsed.pathname)) {
+      id = RegExp.$1;
+      isShort = true;
+    } else if (/^\/embed\/([A-Za-z0-9_-]{11})/i.test(parsed.pathname)) {
+      id = RegExp.$1;
+    } else {
+      id = parsed.searchParams.get("v") || "";
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? { id, isShort } : null;
+  }
+
+  async function fetchYouTubePlayer(videoId) {
+    const clients = [
+      {
+        name: "IOS",
+        body: { context: { client: { clientName: "IOS", clientVersion: "19.29.1", deviceModel: "iPhone16,2", hl: "en", gl: "US" } }, videoId },
+        ua: "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
+      },
+      {
+        name: "ANDROID",
+        body: { context: { client: { clientName: "ANDROID", clientVersion: "19.29.37", androidSdkVersion: 34, hl: "en", gl: "US" } }, videoId },
+        ua: "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
+      }
+    ];
+    for (const c of clients) {
+      try {
+        const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": c.ua },
+          body: JSON.stringify(c.body),
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!r.ok) continue;
+        const j = await r.json().catch(() => null);
+        const formats = Array.isArray(j?.streamingData?.formats) ? j.streamingData.formats : [];
+        const mp4 = formats
+          .filter(f => f.url && /video\/mp4/i.test(f.mimeType || ""))
+          .sort((a, b) => (Number(b.height || 0) - Number(a.height || 0)))[0];
+        if (mp4?.url) {
+          const vd = j.videoDetails || {};
+          return {
+            playUrl: mp4.url,
+            headers: { "User-Agent": c.ua, "Referer": "https://www.youtube.com/" },
+            title: String(vd.title || "").trim(),
+            description: String(vd.shortDescription || "").trim(),
+            author: String(vd.author || "").trim(),
+            isShort: Number(mp4.height || 0) > Number(mp4.width || 0)
+          };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  app.post("/api/videos/import-youtube", limit(20, 600000), wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const rawUrl = String(req.body?.url || "").trim();
+    const yt = extractYouTubeId(rawUrl);
+    if (!yt) throw new HttpError(400, "Please enter a valid YouTube video or YouTube Shorts link.");
+    const result = await fetchYouTubePlayer(yt.id);
+    if (!result || !result.playUrl) {
+      throw new HttpError(400, "Could not fetch that YouTube video. It may be private, age-restricted, or temporarily blocked.");
+    }
+    const rawCaption = `${result.title} ${result.description}`.trim();
+    const hashtags = [...new Set((rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5);
+    if (!hashtags.length) hashtags.push(yt.isShort ? "#shorts" : "#youtube", "#webtok");
+    const cleanTitle = result.title.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100)
+      || (yt.isShort ? "YouTube Short" : "YouTube Video");
+    const description = result.description.slice(0, 300);
+    const now = Date.now();
+    for (const [k, v] of tiktokImportCache.entries()) {
+      if (v.expiresAt <= now) tiktokImportCache.delete(k);
+    }
+    const importId = crypto.randomUUID();
+    tiktokImportCache.set(importId, {
+      playUrl: result.playUrl,
+      headers: result.headers,
+      uid,
+      expiresAt: now + 5 * 60 * 1000
+    });
+    return {
+      data: {
+        importId,
+        title: cleanTitle,
+        description,
+        hashtags,
+        author: result.author || "",
+        orientation: (yt.isShort || result.isShort) ? "portrait" : "landscape"
+      },
+      error: null
+    };
+  }));
+
   app.get("/api/videos/import-tiktok/:id/file", async (req, res) => {
     try {
       const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
@@ -460,55 +563,81 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
 
 
   /* ---------- Grab Stickers from TikTok Comments ---------- */
-  function collectUrlsFromObj(val, out) {
-    if (!val) return;
+  function firstUrlFromObj(val) {
+    if (!val) return null;
     if (typeof val === "string") {
       const s = val.trim();
-      if (/^https?:\/\//i.test(s) && !out.includes(s)) out.push(s);
-      return;
+      return /^https?:\/\//i.test(s) ? s : null;
     }
     if (Array.isArray(val)) {
-      for (const x of val) collectUrlsFromObj(x, out);
-      return;
+      for (const x of val) {
+        const u = firstUrlFromObj(x);
+        if (u) return u;
+      }
+      return null;
     }
     if (typeof val === "object") {
       if (Array.isArray(val.url_list) && val.url_list.length) {
-        collectUrlsFromObj(val.url_list[0], out);
-        return;
+        const u = firstUrlFromObj(val.url_list[0]);
+        if (u) return u;
       }
-      for (const k of ["animate_url", "static_url", "origin_url", "medium_url", "crop_url", "thumbnail_url", "url", "image_url", "sticker_url"]) {
-        if (val[k]) collectUrlsFromObj(val[k], out);
+      for (const k of ["static_url", "origin_url", "medium_url", "animate_url", "url", "image_url", "sticker_url", "crop_url", "thumbnail_url"]) {
+        if (val[k]) {
+          const u = firstUrlFromObj(val[k]);
+          if (u) return u;
+        }
       }
     }
+    return null;
   }
 
   function extractCommentStickerUrls(c) {
     const out = [];
     if (!c || typeof c !== "object") return out;
-    collectUrlsFromObj(c.sticker, out);
-    collectUrlsFromObj(c.comment_sticker, out);
-    collectUrlsFromObj(c.stickers, out);
-    collectUrlsFromObj(c.image_list, out);
+    const addOne = item => {
+      const u = firstUrlFromObj(item);
+      if (u && !out.includes(u)) out.push(u);
+    };
+    addOne(c.sticker);
+    addOne(c.comment_sticker);
+    if (Array.isArray(c.stickers)) c.stickers.forEach(addOne);
+    else addOne(c.stickers);
+    if (Array.isArray(c.image_list)) c.image_list.forEach(addOne);
+    else addOne(c.image_list);
     return out;
   }
 
+  function detectImageMime(buf, headerCt) {
+    if (!buf || buf.length < 12) return null;
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return "image/png";
+    if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return "image/jpeg";
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return "image/gif";
+    if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+    const ct = String(headerCt || "").split(";")[0].trim().toLowerCase();
+    return /^image\/(png|webp|jpeg|jpg|gif)$/.test(ct) ? (ct === "image/jpg" ? "image/jpeg" : ct) : null;
+  }
+
   async function mirrorStickerToR2(imgUrl, uid) {
-    const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL } = process.env;
-    if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !R2_PUBLIC_URL) {
-      return imgUrl;
-    }
     try {
       const r = await fetch(imgUrl, {
         headers: { "User-Agent": TT_UA, "Referer": "https://www.tiktok.com/" },
         signal: AbortSignal.timeout(10000)
       });
-      if (!r.ok) return imgUrl;
-      const ct = (r.headers.get("content-type") || "image/webp").split(";")[0].trim().toLowerCase();
-      if (!/^image\/(png|webp|jpeg|jpg|gif)$/.test(ct)) return imgUrl;
+      if (!r.ok) return null;
       const buf = Buffer.from(await r.arrayBuffer());
-      if (!buf.length || buf.length > 3 * 1024 * 1024) return imgUrl;
-      const ext = ct.includes("png") ? "png" : ct.includes("gif") ? "gif" : ct.includes("jpeg") || ct.includes("jpg") ? "jpg" : "webp";
-      const key = `avatars/${uid}/tt-stk-${crypto.randomUUID()}.${ext}`;
+      if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
+      const ct = detectImageMime(buf, r.headers.get("content-type"));
+      if (!ct) return null;
+      const hash = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+      const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL } = process.env;
+      if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !R2_PUBLIC_URL) {
+        if (buf.length <= 220 * 1024) {
+          return { url: `data:${ct};base64,${buf.toString("base64")}`, hash };
+        }
+        return null;
+      }
+      const ext = ct.includes("png") ? "png" : ct.includes("gif") ? "gif" : ct.includes("jpeg") ? "jpg" : "webp";
+      const key = `avatars/${uid}/tt-stk-${hash}.${ext}`;
       const S3 = require("@aws-sdk/client-s3");
       const s3 = new S3.S3Client({
         region: "auto",
@@ -516,9 +645,9 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
         credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY }
       });
       await s3.send(new S3.PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: buf, ContentType: ct }));
-      return `${R2_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
+      return { url: `${R2_PUBLIC_URL.replace(/\/$/, "")}/${key}`, hash };
     } catch {
-      return imgUrl;
+      return null;
     }
   }
 
@@ -620,24 +749,35 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       return { data: { added: [], foundCount: 0, commentsScanned, log }, error: null };
     }
 
+    const existingRows = await run("SELECT url FROM user_stickers WHERE user_id = ?", [uid]);
+    const existingUrls = new Set(existingRows.map(r => String(r.url || "")));
     const added = [];
     for (let i = 0; i < found.length; i++) {
       const item = found[i];
       log.push(`Processing sticker ${i + 1}/${found.length}...`);
+      const mirrored = await mirrorStickerToR2(item.url, uid);
+      if (!mirrored || !mirrored.url) {
+        log.push(`Skipped sticker ${i + 1} (image unavailable or failed to load).`);
+        continue;
+      }
+      if (existingUrls.has(mirrored.url)) {
+        log.push(`Skipped sticker ${i + 1} (already in your stickers).`);
+        continue;
+      }
       if (app.locals.checkMediaSafety) {
-        const chk = await app.locals.checkMediaSafety({ text: item.name, imageUrl: item.url });
+        const chk = await app.locals.checkMediaSafety({ text: item.name, imageUrl: mirrored.url });
         if (!chk.safe) {
           log.push(`Skipped sticker ${i + 1} (blocked by safety filter: ${chk.reason || "unsafe"})`);
           continue;
         }
       }
-      const finalUrl = await mirrorStickerToR2(item.url, uid);
+      existingUrls.add(mirrored.url);
       const id = crypto.randomUUID(), ts = nowIso();
       await db.execute({
         sql: "INSERT INTO user_stickers (id, user_id, name, url, created_at) VALUES (?,?,?,?,?)",
-        args: [id, uid, item.name.slice(0, 30), finalUrl, ts]
+        args: [id, uid, item.name.slice(0, 30), mirrored.url, ts]
       });
-      added.push({ id, user_id: uid, name: item.name.slice(0, 30), url: finalUrl, custom: true, created_at: ts });
+      added.push({ id, user_id: uid, name: item.name.slice(0, 30), url: mirrored.url, custom: true, created_at: ts });
       log.push(`Saved sticker ${i + 1}: ${item.name}`);
     }
 

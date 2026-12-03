@@ -38,7 +38,12 @@
     --mint:#2e4a37; --ok:#8fd5a6; --bad:#ffb4ab;
   }
 }
-*{box-sizing:border-box;margin:0}
+*{box-sizing:border-box;margin:0;scrollbar-width:thin;scrollbar-color:var(--md-sys-color-outline,var(--muted)) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--md-sys-color-outline-variant,var(--muted));border-radius:9999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--md-sys-color-outline,var(--primary));border:1px solid transparent;background-clip:content-box}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 body{font-family:"Google Sans","Roboto",system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;padding:78px 16px 40px;transition:background-color .28s,color .28s}
 #wp-layer{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;opacity:0;pointer-events:none;transition:opacity .35s}
 #wp-scrim{position:fixed;inset:0;z-index:-1;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .35s}

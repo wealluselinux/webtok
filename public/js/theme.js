@@ -133,3 +133,45 @@ if ((document.body.dataset.page || "") === "landing") loadSubScript("/js/secret-
     }).catch(() => {});
   } catch {}
 })();
+
+/* ---------- Accessible Arrow-Key & PageUp/PageDown Scrolling ---------- */
+if (!window.wtArrowScrollInit) {
+  window.wtArrowScrollInit = true;
+  const isScrollable = el => {
+    if (!el || el === document || el === window) return false;
+    const st = getComputedStyle(el);
+    return /(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 2;
+  };
+  document.addEventListener("keydown", e => {
+    if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(e.key)) return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const ae = document.activeElement;
+    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
+    const dir = (e.key === "ArrowDown" || e.key === "PageDown") ? 1 : -1;
+    const openDlg = [...document.querySelectorAll("dialog[open]")].pop();
+    let target = null;
+    if (openDlg) {
+      target = [...openDlg.querySelectorAll("*")].find(isScrollable) || (isScrollable(openDlg) ? openDlg : null);
+    } else {
+      let cur = ae;
+      while (cur && cur !== document.body) {
+        if (isScrollable(cur)) { target = cur; break; }
+        cur = cur.parentElement;
+      }
+      if (!target) {
+        const feed = document.getElementById("feed");
+        if (feed && isScrollable(feed)) return; // feed has its own snap scrolling
+        const candidates = ["#msgs", "#fl", ".up-body", "#sb", "main", "#app"]
+          .map(sel => document.querySelector(sel))
+          .filter(isScrollable);
+        target = candidates[0] || (document.scrollingElement && document.scrollingElement.scrollHeight > window.innerHeight + 2 ? document.scrollingElement : null);
+      }
+    }
+    if (!target) return;
+    const step = (e.key === "PageDown" || e.key === "PageUp")
+      ? Math.max(180, Math.round(target.clientHeight * 0.8))
+      : 120;
+    target.scrollBy({ top: dir * step, behavior: "smooth" });
+    e.preventDefault();
+  });
+}

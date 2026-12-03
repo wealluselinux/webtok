@@ -100,10 +100,17 @@ function getSb(){
 }
 async function checkStaffAndUnread(){
   try{
-    const c=getSb(); if(!c?.auth?.getSession) return;
-    const {data}=await c.auth.getSession();
-    const uid=data?.session?.user?.id; if(!uid) return;
-    const tok=data?.session?.access_token;
+    let sess=null;
+    const c=getSb();
+    if(c?.auth?.getSession){
+      const {data}=await c.auth.getSession();
+      sess=data?.session||null;
+    }
+    if(!sess){
+      try{sess=JSON.parse(localStorage.getItem("wt_session")||"null");}catch{}
+    }
+    const uid=sess?.user?.id; if(!uid) return;
+    const tok=sess?.access_token;
     let role=null;
     if(tok){
       try{
@@ -174,6 +181,6 @@ document.addEventListener("click",e=>{
 });
 nav.querySelector("#sbq").onsubmit=e=>{e.preventDefault();const q=sInput.value.trim();sRes.classList.add("hidden");if(q)location.href="/scroll#search="+encodeURIComponent(q)};
 
-nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();nav.querySelector("#sbmenu").classList.toggle("open");};
+nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();if(nav.querySelector("#sbadmin")?.classList.contains("hidden"))checkStaffAndUnread();nav.querySelector("#sbmenu").classList.toggle("open");};
 nav.querySelector("#sbout").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/"};
 })();

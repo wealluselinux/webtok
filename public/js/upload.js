@@ -367,8 +367,8 @@ function initFullUploadUI(targetEl) {
       </label>
       <input type="file" id="upFile" accept="video/mp4,video/webm,video/quicktime" multiple hidden>
       <div class="up-tt-row">
-        <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok video link to auto-import video, bio & #hashtags…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
-        <button type="button" class="btn primary" id="upTiktokBtn">Import TikTok</button>
+        <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok, YouTube video, or YouTube Shorts link to auto-import…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+        <button type="button" class="btn primary" id="upTiktokBtn">Import Video</button>
       </div>
       <div class="up-tt-stk-card">
         <div class="up-tt-stk-head">
@@ -427,21 +427,24 @@ function initFullUploadUI(targetEl) {
   const importTiktok = async () => {
     const inp = $("upTiktokUrl"), btn = $("upTiktokBtn"), hint = $("upHint");
     const url = (inp?.value || "").trim();
-    if (!url) { hint.textContent = "Paste a TikTok video link first."; hint.className = "hint bad"; return; }
+    if (!url) { hint.textContent = "Paste a TikTok, YouTube, or YouTube Shorts link first."; hint.className = "hint bad"; return; }
+    const isYt = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test((() => { try { return new URL(url).hostname; } catch { return ""; } })());
+    const endpoint = isYt ? "/api/videos/import-youtube" : "/api/videos/import-tiktok";
+    const srcLabel = isYt ? (/\/shorts\//i.test(url) ? "YouTube Short" : "YouTube video") : "TikTok video";
     btn.disabled = true;
     btn.textContent = "Importing…";
     hint.className = "hint";
-    hint.textContent = "Grabbing TikTok video & bio…";
+    hint.textContent = `Grabbing ${srcLabel} & info…`;
     try {
       const { data: { session } } = await sb.auth.getSession();
       if (!session?.access_token) throw new Error("Sign in first to import videos.");
-      const r = await fetch("/api/videos/import-tiktok", {
+      const r = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ url })
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.error) throw new Error(j.error?.message || "Could not import TikTok link.");
+      if (!r.ok || j.error) throw new Error(j.error?.message || `Could not import ${srcLabel} link.`);
       const info = j.data;
       hint.textContent = "Downloading video to queue…";
       const fr = await fetch(`/api/videos/import-tiktok/${encodeURIComponent(info.importId)}/file`, {
@@ -449,20 +452,20 @@ function initFullUploadUI(targetEl) {
       });
       if (!fr.ok) {
         const fj = await fr.json().catch(() => ({}));
-        throw new Error(fj.error?.message || "Could not download TikTok video.");
+        throw new Error(fj.error?.message || `Could not download ${srcLabel}.`);
       }
       const blob = await fr.blob();
-      const fname = `${(info.author || "tiktok").replace(/[^a-z0-9_-]/gi, "")}-tiktok.mp4`;
+      const fname = `${(info.author || (isYt ? "youtube" : "tiktok")).replace(/[^a-z0-9_-]/gi, "")}-${isYt ? "yt" : "tiktok"}.mp4`;
       const file = new File([blob], fname, { type: "video/mp4" });
       const tagsStr = Array.isArray(info.hashtags) && info.hashtags.length ? info.hashtags.join(" ") : "";
       const item = {
         file,
-        title: info.title || "TikTok Video",
+        title: info.title || srcLabel,
         description: info.description || "",
         captions: "",
         tags: tagsStr,
         manualTags: !!tagsStr,
-        orientation: "portrait",
+        orientation: info.orientation || "portrait",
         soundId: "",
         status: "Ready",
         url: URL.createObjectURL(file)
@@ -474,6 +477,7 @@ function initFullUploadUI(targetEl) {
       probe.onloadedmetadata = () => {
         if (probe.videoWidth > probe.videoHeight * 1.15) item.orientation = "landscape";
         else if (Math.abs(probe.videoWidth - probe.videoHeight) <= probe.videoWidth * 0.15) item.orientation = "square";
+        else item.orientation = "portrait";
         renderUpQueue();
       };
       upQueue.push(item);
@@ -481,14 +485,14 @@ function initFullUploadUI(targetEl) {
       if (!item.manualTags && isAutoTagsOn()) setTimeout(() => generateTagsForItem(item, newIdx, false), 50);
       inp.value = "";
       renderUpQueue();
-      hint.textContent = "Added TikTok video to upload queue!";
+      hint.textContent = `Added ${srcLabel} to upload queue!`;
       hint.className = "hint ok";
     } catch (e) {
-      hint.textContent = e.message || "TikTok import failed.";
+      hint.textContent = e.message || "Video import failed.";
       hint.className = "hint bad";
     } finally {
       btn.disabled = false;
-      btn.textContent = "Import TikTok";
+      btn.textContent = "Import Video";
     }
   };
   $("upTiktokBtn").onclick = importTiktok;
