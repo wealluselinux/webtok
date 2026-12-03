@@ -24,6 +24,14 @@ function applyTheme(t) {
     const sat = Math.min(Math.max(s, 22), 58);
     const set = (k, v) => root.style.setProperty(k, v);
     if (isDark) {
+      set("--bg", `hsl(${h}, ${Math.round(sat*0.35)}%, 7%)`);
+      set("--surface", `hsl(${h}, ${Math.round(sat*0.4)}%, 13%)`);
+      set("--card", `hsl(${h}, ${Math.round(sat*0.4)}%, 17%)`);
+      set("--primary", `hsl(${h}, ${Math.min(sat+18,80)}%, 80%)`);
+      set("--on-primary", `hsl(${h}, ${sat}%, 20%)`);
+      set("--text", `hsl(${h}, 24%, 90%)`);
+      set("--muted", `hsl(${h}, 18%, 76%)`);
+      set("--accent", `hsl(${(h+45)%360}, 40%, 30%)`);
       set("--md-sys-color-primary", `hsl(${h}, ${Math.min(sat+18,80)}%, 80%)`);
       set("--md-sys-color-on-primary", `hsl(${h}, ${sat}%, 20%)`);
       set("--md-sys-color-primary-container", `hsl(${h}, ${Math.round(sat*0.85)}%, 30%)`);
@@ -43,6 +51,14 @@ function applyTheme(t) {
       set("--md-sys-color-outline", `hsl(${h}, 14%, 58%)`);
       set("--md-sys-color-outline-variant", `hsl(${h}, 18%, 28%)`);
     } else {
+      set("--bg", `hsl(${h}, ${Math.round(sat*0.5)}%, 98%)`);
+      set("--surface", `hsl(${h}, ${Math.round(sat*0.55)}%, 94%)`);
+      set("--card", `hsl(${h}, ${Math.round(sat*0.55)}%, 92%)`);
+      set("--primary", `hsl(${h}, ${sat}%, 40%)`);
+      set("--on-primary", "#ffffff");
+      set("--text", `hsl(${h}, 28%, 12%)`);
+      set("--muted", `hsl(${h}, 16%, 32%)`);
+      set("--accent", `hsl(${(h+45)%360}, 85%, 88%)`);
       set("--md-sys-color-primary", `hsl(${h}, ${sat}%, 40%)`);
       set("--md-sys-color-on-primary", "#ffffff");
       set("--md-sys-color-primary-container", `hsl(${h}, 90%, 90%)`);

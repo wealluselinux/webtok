@@ -14,15 +14,15 @@ body{overflow:auto;padding:24px 16px 90px}
 .head-row h1{font-size:28px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:10px}
 .sec-h{font-size:16px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}
 .g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.g-card{background:var(--card);border-radius:var(--r-xl);padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 4px 18px #0001;transition:transform .2s var(--spring)}
-.g-card:hover{transform:translateY(-2px)}
-.g-ic{width:50px;height:50px;clip-path:var(--m3-cookie-4);background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
+.g-card{background:var(--md-sys-color-surface-container,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 4px 16px rgba(0,0,0,.07);transition:transform .22s var(--spring),background .18s}
+.g-card:hover{transform:translateY(-2px);background:var(--md-sys-color-surface-container-high,var(--card))}
+.g-ic{width:50px;height:50px;clip-path:var(--m3-cookie-4);background:var(--md-sys-color-primary-container,var(--primary));color:var(--md-sys-color-on-primary-container,var(--on-primary));display:grid;place-items:center;flex:none}
 .g-top{display:flex;align-items:center;gap:12px}
 .g-meta b{display:block;font-size:17px}
 .g-meta small{color:var(--muted);font-size:12px}
 .g-desc{font-size:13px;color:var(--muted);line-height:1.45;flex:1}
 .g-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.g-badge{font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--surface);color:var(--primary)}
+.g-badge{font-size:11px;font-weight:700;padding:4px 10px;border-radius:9999px;background:var(--md-sys-color-secondary-container,var(--surface));color:var(--md-sys-color-on-secondary-container,var(--primary))}
 #playDlg{width:min(96vw,1080px);max-width:96vw;max-height:96dvh;padding:20px;border-radius:var(--r-xl)}
 #playDlg[open]{display:flex;flex-direction:column}
 .play-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:none}

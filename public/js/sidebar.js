@@ -35,7 +35,7 @@ body.wt-leaving #feed,body.wt-leaving #app,body.wt-leaving #landing,body.wt-leav
 #sb .msg-dot{width:9px;height:9px;border-radius:50%;background:var(--primary,#d0bcff);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#d0bcff) 25%,transparent);margin-left:auto;flex-shrink:0}
 #sb .msg-dot.hidden{display:none}
 @media(max-width:800px){#sb .msg-dot{position:absolute;top:8px;right:8px;margin:0}}
-#sb .menu{position:absolute;bottom:70px;left:12px;right:12px;background:var(--md-sys-color-surface-container-high,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:8px;box-shadow:0 12px 32px rgba(0,0,0,.2);display:none;z-index:45}
+#sb .menu{position:fixed;bottom:72px;left:12px;width:224px;background:var(--md-sys-color-surface-container-high,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:8px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:none;z-index:45}
 #sb .menu.open{display:block;animation:wtMenuPop .18s cubic-bezier(.2,.9,.3,1.1)}
 body.has-sb #feed,body.has-sb #landing{left:var(--sbw);bottom:var(--sbh)}
 body.has-sb #bar{display:none!important}
@@ -98,23 +98,35 @@ function getSb(){
   if(!_sbClient&&window.supabase&&window.WT_CONFIG) _sbClient=supabase.createClient(WT_CONFIG.SUPABASE_URL,WT_CONFIG.SUPABASE_ANON_KEY);
   return _sbClient;
 }
-(async()=>{
+async function checkStaffAndUnread(){
   try{
     const c=getSb(); if(!c?.auth?.getSession) return;
     const {data}=await c.auth.getSession();
     const uid=data?.session?.user?.id; if(!uid) return;
-    const r=await fetch("/api/profiles/"+encodeURIComponent(uid)+"/badge");
-    const j=await r.json().catch(()=>({}));
-    const role=j?.data?.role||j?.role;
-    if(["moderator","admin","co_owner","owner"].includes(role)) nav.querySelector("#sbadmin")?.classList.remove("hidden");
     const tok=data?.session?.access_token;
+    let role=null;
+    if(tok){
+      try{
+        const ar=await fetch("/api/admin/me",{headers:{Authorization:"Bearer "+tok}});
+        const aj=await ar.json().catch(()=>({}));
+        role=aj?.data?.role||aj?.role||null;
+      }catch{}
+    }
+    if(!role){
+      const r=await fetch("/api/profiles/"+encodeURIComponent(uid)+"/badge");
+      const j=await r.json().catch(()=>({}));
+      role=j?.data?.role||j?.role;
+    }
+    if(["moderator","admin","co_owner","owner"].includes(role)) nav.querySelector("#sbadmin")?.classList.remove("hidden");
     if(tok){
       const ur=await fetch("/api/messages/unread",{headers:{Authorization:"Bearer "+tok}});
       const uj=await ur.json().catch(()=>({}));
       if(typeof window.wtSetUnreadDot==="function") window.wtSetUnreadDot((uj?.data?.count||0)>0);
     }
   }catch{}
-})();
+}
+checkStaffAndUnread();
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",checkStaffAndUnread);
 window.wtSetUnreadDot=function(on){
   const d=document.getElementById("sb-msg-dot");
   if(d) d.classList.toggle("hidden",!on);
