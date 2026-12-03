@@ -1,5 +1,5 @@
-/* Comments panel: list, threaded replies, delete comments, video-owner polls, time-ago, built-in + custom stickers */
-let activeVideo = null, activeCommentBtn = null, replyTo = null;
+/* Comments panel: list, threaded replies, delete comments, video-owner polls, time-ago, built-in + custom stickers + text+sticker combo */
+let activeVideo = null, activeCommentBtn = null, replyTo = null, pendingCommentSticker = null;
 
 function setReplyTo(c, uname) {
   replyTo = c ? { id: c.id, username: uname } : null;
@@ -20,6 +20,48 @@ function setReplyTo(c, uname) {
     bar.innerHTML = "";
   }
 }
+
+window.setPendingCommentSticker = function setPendingCommentSticker(stk) {
+  pendingCommentSticker = stk || null;
+  const form = $("cmtForm");
+  if (!form || !form.parentNode) return;
+  let bar = document.getElementById("cmtPendingStk");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "cmtPendingStk";
+    bar.className = "cmt-stk-bar hidden";
+    form.parentNode.insertBefore(bar, form);
+  }
+  if (!pendingCommentSticker) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+  bar.classList.remove("hidden");
+  bar.innerHTML = "";
+  if (pendingCommentSticker.file && /\.json$/i.test(pendingCommentSticker.file)) {
+    const box = document.createElement("div");
+    box.className = "cmt-stk-thumb lottie-stk";
+    const url = `/stickers/${encodeURIComponent(pendingCommentSticker.file)}`;
+    bar.appendChild(box);
+    if (typeof loadLottieSticker === "function") loadLottieSticker(box, url);
+  } else {
+    const img = document.createElement("img");
+    img.className = "cmt-stk-thumb";
+    img.src = pendingCommentSticker.url || `/stickers/${encodeURIComponent(pendingCommentSticker.file)}`;
+    img.alt = "sticker";
+    bar.appendChild(img);
+  }
+  const lbl = document.createElement("span");
+  lbl.textContent = "Sticker attached";
+  const rm = document.createElement("button");
+  rm.type = "button";
+  rm.className = "cmt-reply-x";
+  rm.setAttribute("aria-label", "Remove sticker");
+  rm.innerHTML = '<span class="ms" style="font-size:16px">close</span>';
+  rm.onclick = () => window.setPendingCommentSticker(null);
+  bar.append(lbl, rm);
+};
 
 function fmtPollEnd(iso, ended) {
   const d = new Date(iso);
@@ -192,6 +234,7 @@ async function openComments(v, btn) {
   activeVideo = v;
   activeCommentBtn = btn;
   setReplyTo(null);
+  window.setPendingCommentSticker(null);
   $("cmtHint").textContent = "";
   $("cmtInput").value = "";
   $("cmtList").innerHTML = '<div class="m3-loader"><div class="m3-wave"><svg viewBox="0 0 160 14" fill="none"><path d="M0 7 Q10 1 20 7 T40 7 T60 7 T80 7 T100 7 T120 7 T140 7 T160 7" stroke="var(--primary)" stroke-width="3.2" stroke-linecap="round"/></svg></div><span>Loading comments…</span></div>';
@@ -212,7 +255,7 @@ function renderOneComment(c, pmap, isReply = false) {
   const canDel = !!(typeof user !== "undefined" && user && (c.user_id === user.id || activeVideo?.user_id === user.id));
   const item = document.createElement("div");
   item.className = "cmt-item" + (isReply ? " is-reply" : "");
-  item.innerHTML = `<div class="mini-av" ${av}>${p.avatar_url ? "" : escapeHtml(init)}</div>
+  item.innerHTML = `<div class="mini-av" data-wt-uid="${escapeHtml(c.user_id)}" ${av}>${p.avatar_url ? "" : escapeHtml(init)}</div>
     <div style="flex:1;min-width:0">
       <div style="font-size:13px;font-weight:700">${escapeHtml(dname)} <span style="color:var(--muted);font-weight:400">@${escapeHtml(uname)}</span></div>
       ${commentBody(c.text)}
@@ -306,18 +349,27 @@ async function fetchAndRenderComments() {
 $("commentsDlg").addEventListener("close", () => {
   document.body.classList.remove("cmt-open");
   setReplyTo(null);
+  window.setPendingCommentSticker(null);
   const comp = document.getElementById("cmtPollComposer");
   if (comp) comp.remove();
 });
 function commentBody(tx) {
   const raw = (tx || "").trim();
-  const mu = /^\[sticker_url:(https?:\/\/[^\]]+)\]$/i.exec(raw);
-  if (mu) return `<img class="cmt-stk" src="${escapeHtml(mu[1])}" alt="sticker">`;
-  const m = /^\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]$/i.exec(raw);
-  if (m) {
-    const url = `/stickers/${encodeURIComponent(m[1])}`;
-    if (/\.json$/i.test(m[1])) return `<div class="cmt-stk lottie-stk" data-src="${url}"></div>`;
-    return `<img class="cmt-stk" src="${url}" alt="sticker">`;
+  const mu = /\[sticker_url:(https?:\/\/[^\]]+)\]/i.exec(raw);
+  const m = /\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]/i.exec(raw);
+  if (mu || m) {
+    const matchTag = (mu || m)[0];
+    const textPart = raw.replace(matchTag, "").trim();
+    let stkHtml = "";
+    if (mu) {
+      stkHtml = `<img class="cmt-stk" src="${escapeHtml(mu[1])}" alt="sticker">`;
+    } else {
+      const url = `/stickers/${encodeURIComponent(m[1])}`;
+      stkHtml = /\.json$/i.test(m[1])
+        ? `<div class="cmt-stk lottie-stk" data-src="${url}"></div>`
+        : `<img class="cmt-stk" src="${url}" alt="sticker">`;
+    }
+    return `${textPart ? `<div class="cmt-t">${escapeHtml(textPart)}</div>` : ""}${stkHtml}`;
   }
   return `<div class="cmt-t">${escapeHtml(tx || "")}</div>`;
 }
@@ -333,6 +385,7 @@ async function postComment(text) {
     const { error } = await sb.from("comments").insert(row);
     if (error) { $("cmtHint").textContent = error.message; return; }
     setReplyTo(null);
+    window.setPendingCommentSticker(null);
     $("cmtHint").textContent = "";
     activeVideo.commentsCount += 1;
     $("cmtCount").textContent = activeVideo.commentsCount;
@@ -344,7 +397,12 @@ async function postComment(text) {
 $("cmtForm").onsubmit = e => {
   e.preventDefault();
   const tx = $("cmtInput").value.trim();
-  if (!tx) return;
+  const stk = pendingCommentSticker;
+  if (!tx && !stk) return;
+  const maxTextLen = stk ? Math.max(0, 500 - stk.tag.length - 1) : 500;
+  const clipped = tx.slice(0, maxTextLen).trim();
+  const payload = stk ? (clipped ? `${clipped}\n${stk.tag}` : stk.tag) : clipped;
   $("cmtInput").value = "";
-  postComment(tx);
+  window.setPendingCommentSticker(null);
+  postComment(payload);
 };

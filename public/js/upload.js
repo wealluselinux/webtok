@@ -329,6 +329,13 @@ function initFullUploadUI(targetEl) {
     .up-snd-link{font-size:12px;font-weight:700;color:var(--primary);text-decoration:none;white-space:nowrap}
     .up-snd-link:hover{text-decoration:underline}
     .up-tt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);padding:12px 16px;border-radius:var(--r-xl)}
+    .up-tt-stk-card{background:var(--card);padding:14px 16px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:10px}
+    .up-tt-stk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .up-tt-stk-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .up-tt-stk-log{background:var(--bg);border-radius:16px;padding:10px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;max-height:150px;overflow-y:auto;white-space:pre-wrap;color:var(--text)}
+    .up-tt-stk-log.hidden{display:none}
+    .up-tt-stk-prev{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .up-tt-stk-prev img{width:48px;height:48px;object-fit:contain;border-radius:12px;background:var(--bg);padding:3px}
     .up-silent-alert{background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.35);color:var(--text);padding:10px 12px;border-radius:14px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
     .up-sp-bg{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px}
     .up-sp-card{background:var(--card);color:var(--text);width:min(540px,96vw);max-height:86vh;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
@@ -362,6 +369,22 @@ function initFullUploadUI(targetEl) {
       <div class="up-tt-row">
         <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok video link to auto-import video, bio & #hashtags…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
         <button type="button" class="btn primary" id="upTiktokBtn">Import TikTok</button>
+      </div>
+      <div class="up-tt-stk-card">
+        <div class="up-tt-stk-head">
+          <b style="font-size:14px;display:inline-flex;align-items:center;gap:6px"><span class="ms" style="font-size:18px;color:var(--primary)">emoji_emotions</span>Grab Stickers from TikTok Comments</b>
+          <span style="font-size:12px;color:var(--muted)">Saves comment stickers directly to your sticker picker</span>
+        </div>
+        <div class="up-tt-stk-row">
+          <input type="url" id="upTtStkUrl" placeholder="Paste TikTok video link to grab comment stickers…" style="flex:1;min-width:200px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;background:var(--bg);padding:6px 12px;border-radius:999px">
+            Max
+            <input type="number" id="upTtStkMax" min="1" max="50" value="10" style="width:52px;background:transparent;border:0;color:var(--text);font:inherit;font-weight:700;outline:0;text-align:center">
+          </label>
+          <button type="button" class="btn primary" id="upTtStkBtn">Grab Stickers</button>
+        </div>
+        <div class="up-tt-stk-log hidden" id="upTtStkLog"></div>
+        <div class="up-tt-stk-prev hidden" id="upTtStkPrev"></div>
       </div>
       <div class="up-bar-wrap hidden" id="upBarWrap">
         <div class="up-bar-head">
@@ -470,6 +493,64 @@ function initFullUploadUI(targetEl) {
   };
   $("upTiktokBtn").onclick = importTiktok;
   $("upTiktokUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); importTiktok(); } };
+  const grabTiktokStickers = async () => {
+    const inp = $("upTtStkUrl"), maxIn = $("upTtStkMax"), btn = $("upTtStkBtn"), logEl = $("upTtStkLog"), prevEl = $("upTtStkPrev");
+    const url = (inp?.value || "").trim();
+    const maxStickers = Math.max(1, Math.min(50, parseInt(maxIn?.value || "10", 10) || 10));
+    const appendLog = msg => {
+      if (!logEl) return;
+      logEl.classList.remove("hidden");
+      const ts = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      logEl.textContent += (logEl.textContent ? "\n" : "") + `[${ts}] ${msg}`;
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+    if (!url) {
+      logEl.textContent = "";
+      appendLog("Paste a TikTok video link first.");
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Grabbing…";
+    logEl.textContent = "";
+    prevEl.innerHTML = "";
+    prevEl.classList.add("hidden");
+    appendLog(`Starting TikTok comment sticker grabber (max ${maxStickers})...`);
+    appendLog("Connecting to server & fetching TikTok comments...");
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session?.access_token) throw new Error("Sign in first to grab stickers.");
+      const r = await fetch("/api/stickers/grab-tiktok", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ url, maxStickers })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) throw new Error(j.error?.message || "Could not grab stickers from TikTok.");
+      const d = j.data || {};
+      (d.log || []).forEach(line => appendLog(line));
+      const added = Array.isArray(d.added) ? d.added : [];
+      if (added.length) {
+        prevEl.classList.remove("hidden");
+        added.forEach(s => {
+          const img = document.createElement("img");
+          img.src = s.url;
+          img.alt = s.name || "sticker";
+          img.title = s.name || "sticker";
+          prevEl.appendChild(img);
+        });
+        if (typeof window.stickersLoaded !== "undefined") window.stickersLoaded = false;
+        const pn = $("stkPanel");
+        if (pn) delete pn.dataset.ready;
+      }
+    } catch (e) {
+      appendLog(`Error: ${e.message || "Failed to grab stickers."}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Grab Stickers";
+    }
+  };
+  $("upTtStkBtn").onclick = grabTiktokStickers;
+  $("upTtStkUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); grabTiktokStickers(); } };
   $("upSubmit").onclick = submitBatchUpload;
 
 

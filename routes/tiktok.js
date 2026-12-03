@@ -458,6 +458,193 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     return { data: true, error: null };
   }));
 
+
+  /* ---------- Grab Stickers from TikTok Comments ---------- */
+  function collectUrlsFromObj(val, out) {
+    if (!val) return;
+    if (typeof val === "string") {
+      const s = val.trim();
+      if (/^https?:\/\//i.test(s) && !out.includes(s)) out.push(s);
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (const x of val) collectUrlsFromObj(x, out);
+      return;
+    }
+    if (typeof val === "object") {
+      if (Array.isArray(val.url_list) && val.url_list.length) {
+        collectUrlsFromObj(val.url_list[0], out);
+        return;
+      }
+      for (const k of ["animate_url", "static_url", "origin_url", "medium_url", "crop_url", "thumbnail_url", "url", "image_url", "sticker_url"]) {
+        if (val[k]) collectUrlsFromObj(val[k], out);
+      }
+    }
+  }
+
+  function extractCommentStickerUrls(c) {
+    const out = [];
+    if (!c || typeof c !== "object") return out;
+    collectUrlsFromObj(c.sticker, out);
+    collectUrlsFromObj(c.comment_sticker, out);
+    collectUrlsFromObj(c.stickers, out);
+    collectUrlsFromObj(c.image_list, out);
+    return out;
+  }
+
+  async function mirrorStickerToR2(imgUrl, uid) {
+    const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL } = process.env;
+    if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !R2_PUBLIC_URL) {
+      return imgUrl;
+    }
+    try {
+      const r = await fetch(imgUrl, {
+        headers: { "User-Agent": TT_UA, "Referer": "https://www.tiktok.com/" },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!r.ok) return imgUrl;
+      const ct = (r.headers.get("content-type") || "image/webp").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(png|webp|jpeg|jpg|gif)$/.test(ct)) return imgUrl;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!buf.length || buf.length > 3 * 1024 * 1024) return imgUrl;
+      const ext = ct.includes("png") ? "png" : ct.includes("gif") ? "gif" : ct.includes("jpeg") || ct.includes("jpg") ? "jpg" : "webp";
+      const key = `avatars/${uid}/tt-stk-${crypto.randomUUID()}.${ext}`;
+      const S3 = require("@aws-sdk/client-s3");
+      const s3 = new S3.S3Client({
+        region: "auto",
+        endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+        credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY }
+      });
+      await s3.send(new S3.PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: buf, ContentType: ct }));
+      return `${R2_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
+    } catch {
+      return imgUrl;
+    }
+  }
+
+  app.post("/api/stickers/grab-tiktok", limit(10, 600000), wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensure();
+    const rawUrl = String(req.body?.url || "").trim();
+    const maxStickers = Math.max(1, Math.min(50, Math.floor(Number(req.body?.maxStickers || 10))));
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { throw new HttpError(400, "Enter a valid TikTok video URL."); }
+    if (!["http:", "https:"].includes(parsed.protocol) || !/(^|\.)tiktok\.com$/i.test(parsed.hostname)) {
+      throw new HttpError(400, "Please enter a valid tiktok.com link.");
+    }
+
+    const log = [];
+    let cleanUrl = `${parsed.origin}${parsed.pathname}`;
+    log.push(`Resolving TikTok URL: ${cleanUrl}`);
+
+    if (!/\/(video|photo)\/\d{15,22}/.test(cleanUrl)) {
+      try {
+        const rr = await fetch(rawUrl, { method: "GET", redirect: "follow", headers: { "User-Agent": TT_UA }, signal: AbortSignal.timeout(10000) });
+        if (rr.url && /tiktok\.com/i.test(rr.url)) {
+          const rp = new URL(rr.url);
+          cleanUrl = `${rp.origin}${rp.pathname}`;
+          log.push(`Resolved short link to: ${cleanUrl}`);
+        }
+      } catch {}
+    }
+
+    let videoId = (cleanUrl.match(/\/(?:video|photo)\/(\d{15,22})/) || [])[1] || "";
+    const found = [];
+    const seenUrls = new Set();
+    let commentsScanned = 0;
+
+    // 1) Try tikwm comment list (paginated up to 4 pages)
+    let cursor = 0;
+    for (let page = 0; page < 4 && found.length < maxStickers; page++) {
+      try {
+        log.push(`Fetching comments page ${page + 1} via tikwm...`);
+        const r = await fetch(`https://www.tikwm.com/api/comment/list?url=${encodeURIComponent(cleanUrl)}&count=50&cursor=${cursor}`, {
+          headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
+          signal: AbortSignal.timeout(12000)
+        });
+        const j = await r.json().catch(() => null);
+        const list = Array.isArray(j?.data?.comments) ? j.data.comments : (Array.isArray(j?.data) ? j.data : []);
+        if (!list.length) {
+          log.push(page === 0 ? `tikwm returned 0 comments (${j?.msg || r.status}).` : "No more comments.");
+          break;
+        }
+        commentsScanned += list.length;
+        for (const c of list) {
+          const urls = extractCommentStickerUrls(c);
+          for (const u of urls) {
+            if (!seenUrls.has(u) && found.length < maxStickers) {
+              seenUrls.add(u);
+              const author = String(c?.user?.unique_id || c?.user?.nickname || "tiktok").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 18) || "tiktok";
+              found.push({ url: u, name: `${author} sticker` });
+            }
+          }
+        }
+        log.push(`Scanned ${list.length} comments on page ${page + 1} (found ${found.length} sticker${found.length === 1 ? "" : "s"} so far).`);
+        if (!j?.data?.hasMore || !j?.data?.cursor) break;
+        cursor = j.data.cursor;
+      } catch (e) {
+        log.push(`tikwm comment error: ${e.message}`);
+        break;
+      }
+    }
+
+    // 2) Fallback: TikTok web comment API if we have a videoId and found 0 stickers
+    if (!found.length && videoId) {
+      try {
+        log.push(`Trying TikTok direct comment API for video ${videoId}...`);
+        const r = await fetch(`https://www.tiktok.com/api/comment/list/?aid=1988&aweme_id=${encodeURIComponent(videoId)}&count=50&cursor=0`, {
+          headers: { "User-Agent": TT_UA, "Referer": "https://www.tiktok.com/" },
+          signal: AbortSignal.timeout(12000)
+        });
+        const j = await r.json().catch(() => null);
+        const list = Array.isArray(j?.comments) ? j.comments : [];
+        commentsScanned += list.length;
+        for (const c of list) {
+          const urls = extractCommentStickerUrls(c);
+          for (const u of urls) {
+            if (!seenUrls.has(u) && found.length < maxStickers) {
+              seenUrls.add(u);
+              const author = String(c?.user?.unique_id || c?.user?.nickname || "tiktok").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 18) || "tiktok";
+              found.push({ url: u, name: `${author} sticker` });
+            }
+          }
+        }
+        log.push(`Direct API scanned ${list.length} comments (found ${found.length} sticker${found.length === 1 ? "" : "s"}).`);
+      } catch (e) {
+        log.push(`TikTok direct comment API error: ${e.message}`);
+      }
+    }
+
+    if (!found.length) {
+      log.push("No stickers or image comments were found on this TikTok video.");
+      return { data: { added: [], foundCount: 0, commentsScanned, log }, error: null };
+    }
+
+    const added = [];
+    for (let i = 0; i < found.length; i++) {
+      const item = found[i];
+      log.push(`Processing sticker ${i + 1}/${found.length}...`);
+      if (app.locals.checkMediaSafety) {
+        const chk = await app.locals.checkMediaSafety({ text: item.name, imageUrl: item.url });
+        if (!chk.safe) {
+          log.push(`Skipped sticker ${i + 1} (blocked by safety filter: ${chk.reason || "unsafe"})`);
+          continue;
+        }
+      }
+      const finalUrl = await mirrorStickerToR2(item.url, uid);
+      const id = crypto.randomUUID(), ts = nowIso();
+      await db.execute({
+        sql: "INSERT INTO user_stickers (id, user_id, name, url, created_at) VALUES (?,?,?,?,?)",
+        args: [id, uid, item.name.slice(0, 30), finalUrl, ts]
+      });
+      added.push({ id, user_id: uid, name: item.name.slice(0, 30), url: finalUrl, custom: true, created_at: ts });
+      log.push(`Saved sticker ${i + 1}: ${item.name}`);
+    }
+
+    log.push(`Done! Added ${added.length} sticker${added.length === 1 ? "" : "s"} to your sticker section.`);
+    return { data: { added, foundCount: found.length, commentsScanned, log }, error: null };
+  }));
+
   app.get("/api/admin/tiktok-logs", wrap(async req => {
     needAdmin(req);
     await ensure();

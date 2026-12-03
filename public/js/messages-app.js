@@ -22,8 +22,8 @@ function groupAvatarHtml(g){
 let lottieP=null;
 function ensureLottie(){if(window.lottie)return Promise.resolve(window.lottie);return lottieP||(lottieP=new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/lottie-web@5.12.2/build/player/lottie.min.js";s.onload=()=>ok(window.lottie);s.onerror=no;document.head.appendChild(s)}))}
 async function lottieIn(el,path){try{(await ensureLottie()).loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path})}catch(e){console.warn(e)}}
-const STK=/^\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]$/i;
-const STKU=/^\[sticker_url:(https?:\/\/[^\]]+)\]$/i;
+const STK=/\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]/i;
+const STKU=/\[sticker_url:(https?:\/\/[^\]]+)\]/i;
 const VSHARE=/^\[video_share:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 function stickerEl(file){const url="/stickers/"+encodeURIComponent(file);if(/\.json$/i.test(file)){const b=document.createElement("div");b.className="stk-box";lottieIn(b,url);return b}const i=document.createElement("img");i.src=url;i.alt="sticker";i.loading="lazy";return i}
 function api(url, opts={}){return fetch(url,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...(opts.headers||{})}}).then(async r=>{const raw=await r.text();let j={};try{j=JSON.parse(raw)}catch{}if(!r.ok||j.error)throw new Error(j.error?.message||j.message||(raw?`HTTP ${r.status}: ${raw.slice(0,140)}`:`HTTP ${r.status} ${r.statusText||"Request failed"}`));return j.data})}
@@ -195,12 +195,23 @@ function renderBubbleBody(d, text) {
     card.innerHTML = `<div class="vid-share-ic"><span class="ms">play_arrow</span></div><div><b style="display:block;font-size:13px">${esc(vs[2] || "Shared Web Tok")}</b><small style="opacity:.8;font-size:11px">Tap to watch video</small></div>`;
     d.appendChild(card);
     if (vs[3]) { const note = document.createElement("div"); note.textContent = vs[3]; d.appendChild(note); }
-  } else if (su) {
-    d.classList.add("stk");
-    const i = document.createElement("img"); i.src = su[1]; i.alt = "sticker"; i.loading = "lazy"; d.appendChild(i);
-  } else if (s) {
-    d.classList.add("stk");
-    d.appendChild(stickerEl(s[1]));
+  } else if (su || s) {
+    const matchTag = (su || s)[0];
+    const textPart = raw.replace(matchTag, "").trim();
+    const stkNode = su ? (() => { const i = document.createElement("img"); i.src = su[1]; i.alt = "sticker"; i.loading = "lazy"; return i; })() : stickerEl(s[1]);
+    if (!textPart) {
+      d.classList.add("stk");
+      d.appendChild(stkNode);
+    } else {
+      const tDiv = document.createElement("div");
+      tDiv.className = "m-txt";
+      tDiv.textContent = textPart;
+      d.appendChild(tDiv);
+      const sDiv = document.createElement("div");
+      sDiv.className = "m-stk-inline";
+      sDiv.appendChild(stkNode);
+      d.appendChild(sDiv);
+    }
   } else {
     d.textContent = text;
   }
@@ -214,12 +225,6 @@ function bubble(m, showSender=false){
   const wrap=document.createElement("div");
   wrap.className="m-wrap"+(m.sender_id===me?" me":"");
   if(m.id!=null) wrap.dataset.mid=String(m.id);
-  if(showSender && m.sender_id!==me){
-    const sn=document.createElement("div");
-    sn.className="m-sender";
-    sn.textContent=m.display_name||("@"+(m.username||"user"));
-    wrap.appendChild(sn);
-  }
   const d=document.createElement("div");d.className="m";
   const raw=(m.body||"").trim();
   if(raw.startsWith(E2EE_PREFIX)){
@@ -236,7 +241,40 @@ function bubble(m, showSender=false){
   } else {
     renderBubbleBody(d,m.body);
   }
-  wrap.appendChild(d);
+  if(m.sender_id!==me){
+    const sender=(m.username||m.display_name||m.avatar_url)
+      ? m
+      : (curType==="dm" && cur && m.sender_id===cur.id
+        ? cur
+        : (cur?.members||[]).find(x=>x.id===m.sender_id)||{});
+    const row=document.createElement("div");
+    row.className="m-row";
+    const av=document.createElement("div");
+    if(sender.isAi){
+      av.className="m-av ai";
+      av.innerHTML='<span class="ms" style="font-size:16px">smart_toy</span>';
+    } else if(sender.isNotif){
+      av.className="m-av ai";
+      av.innerHTML='<span class="ms" style="font-size:16px">notifications</span>';
+    } else {
+      av.className="m-av";
+      av.dataset.wtUid=String(m.sender_id||"");
+      if(sender.avatar_url) av.style.backgroundImage=`url(${sender.avatar_url})`;
+      else av.textContent=(sender.display_name||sender.username||"?")[0].toUpperCase();
+    }
+    const col=document.createElement("div");
+    col.className="m-col";
+    const sn=document.createElement("div");
+    sn.className="m-sender";
+    sn.textContent=sender.display_name||(sender.username?"@"+sender.username:"User");
+    col.appendChild(sn);
+    col.appendChild(d);
+    row.appendChild(av);
+    row.appendChild(col);
+    wrap.appendChild(row);
+  } else {
+    wrap.appendChild(d);
+  }
   if(m.sender_id===me && cur && !cur.isAi && !cur.isNotif){
     const rc=document.createElement("div");
     rc.className="m-receipt";
@@ -307,15 +345,46 @@ function makeStickerBlob(file){
     img.src=u;
   });
 }
-function wireStickerPicker(sendFn){
+let pendingMsgSticker=null;
+function setPendingMsgSticker(stk){
+  pendingMsgSticker=stk||null;
+  const form=$("form");
+  if(!form || !form.parentNode) return;
+  let bar=$("pendingStkBar");
+  if(!bar){
+    bar=document.createElement("div");
+    bar.id="pendingStkBar";
+    bar.className="pending-stk hidden";
+  }
+  if(bar.nextSibling!==form) form.parentNode.insertBefore(bar, form);
+  if(!pendingMsgSticker){
+    bar.classList.add("hidden");
+    bar.innerHTML="";
+    return;
+  }
+  bar.classList.remove("hidden");
+  bar.innerHTML="";
+  const prev=pendingMsgSticker.file?stickerEl(pendingMsgSticker.file):(()=>{const i=document.createElement("img");i.src=pendingMsgSticker.url;i.alt="sticker";return i;})();
+  prev.classList.add("pending-stk-thumb");
+  const lbl=document.createElement("span");
+  lbl.textContent="Sticker attached (type a message or send)";
+  const rm=document.createElement("button");
+  rm.type="button";
+  rm.className="pending-stk-x";
+  rm.setAttribute("aria-label","Remove sticker");
+  rm.innerHTML='<span class="ms" style="font-size:16px">close</span>';
+  rm.onclick=()=>setPendingMsgSticker(null);
+  bar.append(prev,lbl,rm);
+}
+function wireStickerPicker(){
   if(!$("stkBtn")) return;
   $("stkBtn").onclick=async()=>{
     const pn=$("stkPanel");pn.classList.toggle("hidden");
     if(pn.classList.contains("hidden")||pn.dataset.ready)return;
-    await loadStickerGrid(pn,sendFn);
+    await loadStickerGrid(pn);
   };
 }
-async function loadStickerGrid(pn,sendFn){
+async function loadStickerGrid(pn){
   pn.dataset.ready="1";
   let list=[]; try{list=await (await fetch("/api/stickers")).json()}catch{}
   pn.innerHTML="";
@@ -332,7 +401,7 @@ async function loadStickerGrid(pn,sendFn){
       if(up?.error)throw up.error;
       const url=sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
       await api("/api/stickers",{method:"POST",body:JSON.stringify({name:f.name.replace(/\.[^.]+$/,"").slice(0,30)||"Sticker",url})});
-      await loadStickerGrid(pn,sendFn);
+      await loadStickerGrid(pn);
     }catch(err){await wtAlert({title:"Couldn't create sticker",message:err?.message||"Could not create sticker."})}
     finally{addBtn.disabled=false;e.target.value="";}
   };
@@ -342,11 +411,11 @@ async function loadStickerGrid(pn,sendFn){
     const b=document.createElement("button"); b.type="button";
     if(item&&typeof item==="object"&&item.url){
       b.innerHTML=`<img src="${esc(item.url)}" alt="${esc(item.name||"sticker")}" loading="lazy">`;
-      b.onclick=()=>{pn.classList.add("hidden");sendFn("[sticker_url:"+item.url+"]")};
+      b.onclick=()=>{pn.classList.add("hidden");setPendingMsgSticker({tag:"[sticker_url:"+item.url+"]",url:item.url});$("txt")?.focus();};
     }else{
       const file=String(item);
       b.appendChild(stickerEl(file));
-      b.onclick=()=>{pn.classList.add("hidden");sendFn("[sticker:"+file+"]")};
+      b.onclick=()=>{pn.classList.add("hidden");setPendingMsgSticker({tag:"[sticker:"+file+"]",file});$("txt")?.focus();};
     }
     pn.appendChild(b);
   });
@@ -451,8 +520,16 @@ async function openChat(f){
     bubble(m,false);return true;
   }
   if($("form")){
-    $("form").onsubmit=async e=>{e.preventDefault();const body=$("txt").value.trim();if(!body)return;$("txt").value="";if(!(await send(body)))$("txt").value=body};
-    wireStickerPicker(send);
+    setPendingMsgSticker(null);
+    $("form").onsubmit=async e=>{
+      e.preventDefault();
+      const txt=$("txt").value.trim(), stk=pendingMsgSticker;
+      if(!txt && !stk) return;
+      const body=stk ? (txt ? txt+"\n"+stk.tag : stk.tag) : txt;
+      $("txt").value=""; setPendingMsgSticker(null);
+      if(!(await send(body))){ $("txt").value=txt; setPendingMsgSticker(stk); }
+    };
+    wireStickerPicker();
     $("txt").focus();
   }
 }
@@ -515,8 +592,16 @@ async function openGroupChat(g){
       return true;
     }catch(err){await wtAlert({title:"Couldn't send",message:err.message});return false}
   }
-  $("form").onsubmit=async e=>{e.preventDefault();const body=$("txt").value.trim();if(!body)return;$("txt").value="";if(!(await send(body)))$("txt").value=body};
-  wireStickerPicker(send);
+  setPendingMsgSticker(null);
+  $("form").onsubmit=async e=>{
+    e.preventDefault();
+    const txt=$("txt").value.trim(), stk=pendingMsgSticker;
+    if(!txt && !stk) return;
+    const body=stk ? (txt ? txt+"\n"+stk.tag : stk.tag) : txt;
+    $("txt").value=""; setPendingMsgSticker(null);
+    if(!(await send(body))){ $("txt").value=txt; setPendingMsgSticker(stk); }
+  };
+  wireStickerPicker();
   $("txt").focus();
 
   groupPoll=setInterval(async()=>{

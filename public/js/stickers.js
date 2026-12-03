@@ -101,7 +101,15 @@ async function renderStickerPanel() {
     b.type = "button";
     if (item && typeof item === "object" && item.url) {
       b.innerHTML = `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name || "sticker")}" loading="lazy">`;
-      b.onclick = () => { pn.classList.add("hidden"); postComment(`[sticker_url:${item.url}]`); };
+      b.onclick = () => {
+        pn.classList.add("hidden");
+        if (typeof window.setPendingCommentSticker === "function") {
+          window.setPendingCommentSticker({ tag: `[sticker_url:${item.url}]`, url: item.url });
+          $("cmtInput")?.focus();
+        } else {
+          postComment(`[sticker_url:${item.url}]`);
+        }
+      };
     } else {
       const f = String(item);
       const url = `/stickers/${encodeURIComponent(f)}`;
@@ -113,7 +121,15 @@ async function renderStickerPanel() {
       } else {
         b.innerHTML = `<img src="${url}" alt="" loading="lazy">`;
       }
-      b.onclick = () => { pn.classList.add("hidden"); postComment(`[sticker:${f}]`); };
+      b.onclick = () => {
+        pn.classList.add("hidden");
+        if (typeof window.setPendingCommentSticker === "function") {
+          window.setPendingCommentSticker({ tag: `[sticker:${f}]`, file: f });
+          $("cmtInput")?.focus();
+        } else {
+          postComment(`[sticker:${f}]`);
+        }
+      };
     }
     pn.appendChild(b);
   });
