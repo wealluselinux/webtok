@@ -18,27 +18,49 @@ function applyTheme(t) {
   const root = document.documentElement;
   const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const isDark = t.mode === "dark" ? true : t.mode === "light" ? false : sysDark;
+  root.dataset.theme = isDark ? "dark" : "light";
   if (t.color || t.mode) {
     const [h, s] = hexToHsl(t.color || "#6750a4");
     const sat = Math.min(Math.max(s, 22), 58);
+    const set = (k, v) => root.style.setProperty(k, v);
     if (isDark) {
-      root.style.setProperty("--bg", `hsl(${h}, ${Math.round(sat*0.45)}%, 10%)`);
-      root.style.setProperty("--surface", `hsl(${h}, ${Math.round(sat*0.45)}%, 16%)`);
-      root.style.setProperty("--card", `hsl(${h}, ${Math.round(sat*0.42)}%, 23%)`);
-      root.style.setProperty("--primary", `hsl(${h}, ${Math.min(sat+18,80)}%, 80%)`);
-      root.style.setProperty("--on-primary", `hsl(${h}, ${sat}%, 18%)`);
-      root.style.setProperty("--text", `hsl(${h}, 30%, 92%)`);
-      root.style.setProperty("--muted", `hsl(${h}, 20%, 72%)`);
-      root.style.setProperty("--accent", `hsl(${(h+45)%360}, 40%, 28%)`);
+      set("--md-sys-color-primary", `hsl(${h}, ${Math.min(sat+18,80)}%, 80%)`);
+      set("--md-sys-color-on-primary", `hsl(${h}, ${sat}%, 20%)`);
+      set("--md-sys-color-primary-container", `hsl(${h}, ${Math.round(sat*0.85)}%, 30%)`);
+      set("--md-sys-color-on-primary-container", `hsl(${h}, 90%, 90%)`);
+      set("--md-sys-color-secondary-container", `hsl(${h}, ${Math.round(sat*0.45)}%, 26%)`);
+      set("--md-sys-color-on-secondary-container", `hsl(${h}, 60%, 90%)`);
+      set("--md-sys-color-tertiary-container", `hsl(${(h+45)%360}, 40%, 30%)`);
+      set("--md-sys-color-on-tertiary-container", `hsl(${(h+45)%360}, 85%, 90%)`);
+      set("--md-sys-color-surface", `hsl(${h}, ${Math.round(sat*0.35)}%, 7%)`);
+      set("--md-sys-color-surface-container-lowest", `hsl(${h}, ${Math.round(sat*0.35)}%, 5%)`);
+      set("--md-sys-color-surface-container-low", `hsl(${h}, ${Math.round(sat*0.38)}%, 10%)`);
+      set("--md-sys-color-surface-container", `hsl(${h}, ${Math.round(sat*0.4)}%, 13%)`);
+      set("--md-sys-color-surface-container-high", `hsl(${h}, ${Math.round(sat*0.4)}%, 17%)`);
+      set("--md-sys-color-surface-container-highest", `hsl(${h}, ${Math.round(sat*0.4)}%, 22%)`);
+      set("--md-sys-color-on-surface", `hsl(${h}, 24%, 90%)`);
+      set("--md-sys-color-on-surface-variant", `hsl(${h}, 18%, 76%)`);
+      set("--md-sys-color-outline", `hsl(${h}, 14%, 58%)`);
+      set("--md-sys-color-outline-variant", `hsl(${h}, 18%, 28%)`);
     } else {
-      root.style.setProperty("--bg", `hsl(${h}, ${Math.round(sat*0.6)}%, 96%)`);
-      root.style.setProperty("--surface", `hsl(${h}, ${Math.round(sat*0.6)}%, 91%)`);
-      root.style.setProperty("--card", `hsl(${h}, ${Math.round(sat*0.58)}%, 88%)`);
-      root.style.setProperty("--primary", `hsl(${h}, ${sat}%, 38%)`);
-      root.style.setProperty("--on-primary", "#ffffff");
-      root.style.setProperty("--text", `hsl(${h}, 35%, 16%)`);
-      root.style.setProperty("--muted", `hsl(${h}, 18%, 42%)`);
-      root.style.setProperty("--accent", `hsl(${(h+45)%360}, 85%, 78%)`);
+      set("--md-sys-color-primary", `hsl(${h}, ${sat}%, 40%)`);
+      set("--md-sys-color-on-primary", "#ffffff");
+      set("--md-sys-color-primary-container", `hsl(${h}, 90%, 90%)`);
+      set("--md-sys-color-on-primary-container", `hsl(${h}, 85%, 18%)`);
+      set("--md-sys-color-secondary-container", `hsl(${h}, ${Math.round(sat*0.6)}%, 90%)`);
+      set("--md-sys-color-on-secondary-container", `hsl(${h}, 45%, 16%)`);
+      set("--md-sys-color-tertiary-container", `hsl(${(h+45)%360}, 85%, 88%)`);
+      set("--md-sys-color-on-tertiary-container", `hsl(${(h+45)%360}, 65%, 18%)`);
+      set("--md-sys-color-surface", `hsl(${h}, ${Math.round(sat*0.5)}%, 98%)`);
+      set("--md-sys-color-surface-container-lowest", "#ffffff");
+      set("--md-sys-color-surface-container-low", `hsl(${h}, ${Math.round(sat*0.55)}%, 96%)`);
+      set("--md-sys-color-surface-container", `hsl(${h}, ${Math.round(sat*0.55)}%, 94%)`);
+      set("--md-sys-color-surface-container-high", `hsl(${h}, ${Math.round(sat*0.55)}%, 92%)`);
+      set("--md-sys-color-surface-container-highest", `hsl(${h}, ${Math.round(sat*0.52)}%, 89%)`);
+      set("--md-sys-color-on-surface", `hsl(${h}, 28%, 12%)`);
+      set("--md-sys-color-on-surface-variant", `hsl(${h}, 16%, 32%)`);
+      set("--md-sys-color-outline", `hsl(${h}, 12%, 48%)`);
+      set("--md-sys-color-outline-variant", `hsl(${h}, 20%, 80%)`);
     }
   }
   const wp = document.getElementById("wp-layer");
