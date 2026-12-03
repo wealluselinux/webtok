@@ -407,10 +407,17 @@ module.exports = function mountShop({ app, db, run, wrap, uidFrom, HttpError, no
       throw new HttpError(400, "Enter a valid amount of Tok Coins (1 to 1,000,000,000).");
     }
     const targetUid = req.body?.userId ? String(req.body.userId) : req.wt.uid;
+    const ts = nowIso();
     await db.execute({
       sql: "INSERT INTO user_coin_grants (id, user_id, amount, granted_by, created_at) VALUES (?,?,?,?,?)",
-      args: [crypto.randomUUID(), targetUid, amount, req.wt.uid, nowIso()]
+      args: [crypto.randomUUID(), targetUid, amount, req.wt.uid, ts]
     });
+    try {
+      await db.execute({
+        sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+        args: [req.wt.uid, "grant_tok_coins", `Granted ${amount} Tok Coins to ${targetUid === req.wt.uid ? "self" : targetUid}`, ts]
+      });
+    } catch {}
     const wallet = await getWallet(targetUid);
     return { data: { amount, balance: wallet.balance, userId: targetUid }, error: null };
   }));

@@ -84,7 +84,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
 
   app.get("/api/admin/admins", wrap(async req => {
     const me = needAdmin(req);
-    if (!["owner", "co_owner"].includes(me.role)) throw new HttpError(403, "Only the owner or co-owner can view the staff roster.");
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can view the admin removal roster.");
     const rows = await run(
       `SELECT u.id, u.email, u.role, u.role_since, p.username, p.display_name
        FROM users u LEFT JOIN profiles p ON p.id = u.id
@@ -96,7 +96,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
 
   app.post("/api/admin/remove-admins", wrap(async req => {
     const me = needAdmin(req);
-    if (!["owner", "co_owner"].includes(me.role)) throw new HttpError(403, "Only the owner or co-owner can remove staff.");
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can remove admins and notify them to re-apply.");
     const removeAll = req.body?.removeAll === true;
     const ids = Array.isArray(req.body?.userIds) ? [...new Set(req.body.userIds.map(x => String(x || "").trim()).filter(Boolean))] : [];
     const reason = String(req.body?.reason || "").trim().slice(0, 300) || DEFAULT_ADMIN_REMOVAL_REASON;
@@ -184,7 +184,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     return { data: true, error: null };
   }));
   app.post("/api/admin/ban", wrap(async req => {
-    const me = needAdmin(req); if (!["admin", "co_owner", "owner"].includes(me.role)) throw new HttpError(403, "Admins or higher only");
+    const me = needAdmin(req);
     const t = await targetOf(req.body?.userId); mayAct(me, t);
     const banned = req.body?.banned === true, reason = String(req.body?.reason || "").slice(0, 200);
     await db.execute({ sql: "UPDATE users SET banned = ?, ban_reason = ?, sessions_valid_after = ? WHERE id = ?", args: [banned ? 1 : 0, banned ? reason : null, nowIso(), t.id] });
@@ -192,10 +192,10 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     return { data: true, error: null };
   }));
 
-  /* ---------- Owner-only account deletion ---------- */
+  /* ---------- Owner & Co-Owner account deletion (logged) ---------- */
   app.post("/api/admin/delete-user", wrap(async req => {
     const me = needAdmin(req);
-    if (me.role !== "owner") throw new HttpError(403, "Only the owner can delete user accounts.");
+    if (!["owner", "co_owner"].includes(me.role)) throw new HttpError(403, "Only the owner or co-owner can delete user accounts.");
     const t = await targetOf(req.body?.userId);
     mayAct(me, t);
     const uid = t.id;
@@ -292,7 +292,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
 
   app.post("/api/admin/video-limit", wrap(async req => {
     const me = needAdmin(req);
-    if (!["owner", "co_owner"].includes(me.role)) throw new HttpError(403, "Only the owner or co-owner can change the video limit.");
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can change the video warning limit.");
     const limitVal = Math.floor(Number(req.body?.limit));
     if (!Number.isFinite(limitVal) || limitVal < 5 || limitVal > 1000) {
       throw new HttpError(400, "Enter a video warning limit between 5 and 1000.");
@@ -324,7 +324,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
 
   app.post("/api/admin/purge-user-videos", wrap(async req => {
     const me = needAdmin(req);
-    if (!["owner", "co_owner"].includes(me.role)) throw new HttpError(403, "Only the owner or co-owner can bulk-delete videos.");
+    if (me.role !== "owner") throw new HttpError(403, "Only the owner can bulk-delete videos.");
     const t = await targetOf(req.body?.userId);
     const keepCount = Math.max(0, Math.floor(Number(req.body?.keepCount || 0)));
     const notifyUser = req.body?.notifyUser !== false;
