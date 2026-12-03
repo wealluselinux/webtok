@@ -253,6 +253,9 @@ async function uploadToSupabaseStorage(file, path, token, onProgress) {
     const startedAt = Date.now();
     xhr.open("PUT", info.uploadUrl);
     xhr.setRequestHeader("Content-Type", ct);
+    if (info.provider === "gdrive") {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
     xhr.timeout = 300000;
     xhr.upload.onprogress = e => {
       if (e.lengthComputable && onProgress) {
@@ -262,9 +265,22 @@ async function uploadToSupabaseStorage(file, path, token, onProgress) {
         onProgress(pct, eta);
       }
     };
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300)
-      ? resolve({ url: info.publicUrl, storagePath: path })
-      : reject(new Error(`Upload failed (${xhr.status})`));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (info.provider === "gdrive") {
+          let j = {};
+          try { j = JSON.parse(xhr.responseText || "{}"); } catch {}
+          if (j.error || !j.data?.publicUrl || !j.data?.storagePath) {
+            return reject(new Error(j.error?.message || "Google Drive upload failed."));
+          }
+          return resolve({ url: j.data.publicUrl, storagePath: j.data.storagePath });
+        }
+        return resolve({ url: info.publicUrl, storagePath: path });
+      }
+      let msg = `Upload failed (${xhr.status})`;
+      try { const j = JSON.parse(xhr.responseText || "{}"); if (j.error?.message) msg = j.error.message; } catch {}
+      reject(new Error(msg));
+    };
     xhr.onerror = () => reject(new Error("Network error during upload."));
     xhr.ontimeout = () => reject(new Error("Upload timed out."));
     xhr.send(file);

@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const tls = require("tls");
 const bcrypt = require("bcryptjs");
+const { isRecentGDriveUploadOwner } = require("./gdrive-storage");
 
 const AI_ID = "00000000-0000-0000-0000-000000000002";
 const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
@@ -329,7 +330,13 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
     const res = await checkMediaSafety({ text: `${title} ${hashtags}`.trim(), imageDataUrl });
     if (!res.safe) {
       const sp = String(req.body?.storage_path || "").trim();
-      if (sp && sp.startsWith(uid + "/") && removeFromR2) await removeFromR2([`videos/${sp}`]).catch(() => {});
+      if (sp && removeFromR2) {
+        if (sp.startsWith("gdrive:")) {
+          if (isRecentGDriveUploadOwner(sp, uid)) await removeFromR2([sp]).catch(() => {});
+        } else if (sp.startsWith(uid + "/")) {
+          await removeFromR2([`videos/${sp}`]).catch(() => {});
+        }
+      }
       throw new HttpError(403, `Upload blocked by safety filter: ${res.reason}`);
     }
     return { data: { safe: true }, error: null };
@@ -345,7 +352,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
 
   app.post("/api/admin-applications", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    if (["admin", "owner"].includes(req.wt?.role)) throw new HttpError(400, "You already have admin access.");
+    if (["admin", "co_owner", "owner"].includes(req.wt?.role)) throw new HttpError(400, "You already have admin access.");
     await ensureAdminAppsTable();
 
     const pending = await run("SELECT 1 FROM admin_applications WHERE user_id = ? AND status = 'pending'", [uid]);
@@ -363,7 +370,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
       run("SELECT u.created_at, u.restrictions, u.email, p.username, p.display_name FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [uid]),
       run("SELECT COUNT(*) n FROM videos WHERE user_id = ?", [uid]),
       run("SELECT COUNT(*) n FROM comments WHERE user_id = ?", [uid]),
-      run("SELECT p.username, p.display_name, u.role, u.role_since FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role IN ('owner','admin') ORDER BY u.role DESC, u.created_at ASC")
+      run("SELECT p.username, p.display_name, u.role, u.role_since FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role IN ('owner','co_owner','admin','moderator') ORDER BY u.role DESC, u.created_at ASC")
     ]);
     const prof = profRow[0] || {};
     const adminRoster = admins.map(a => `@${a.username || "unknown"} (${a.role})`).join(", ") || "Owner only";
@@ -425,7 +432,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
 
   app.get("/api/admin/applications", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    if (!["admin", "co_owner", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
     await ensureAdminAppsTable();
     const rows = await run(`
       SELECT a.*, p.username, p.display_name, u.email, u.created_at AS user_created_at, u.role AS current_role
@@ -443,7 +450,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
 
   app.post("/api/admin/applications/:id/decide", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (req.wt.role !== "owner") throw new HttpError(403, "Only the owner can approve or deny admin applications.");
+    if (!["owner", "co_owner"].includes(req.wt.role)) throw new HttpError(403, "Only the owner or co-owner can approve or deny admin applications.");
     await ensureAdminAppsTable();
     const id = String(req.params.id || "").trim();
     const decision = req.body?.decision === "approved" ? "approved" : req.body?.decision === "denied" ? "denied" : null;
@@ -516,11 +523,11 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
 
   app.post("/api/admin/set-password", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    if (!["admin", "co_owner", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
     const t = (await run("SELECT u.id, u.email, u.role, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [String(req.body?.userId || "")]))[0];
     if (!t) throw new HttpError(404, "User not found");
     if (t.role === "owner" || t.role === "system" || t.id === req.wt.uid) throw new HttpError(403, "You can't change this account");
-    if (req.wt.role !== "owner" && t.role !== "user") throw new HttpError(403, "Only the owner can change admins");
+    if (req.wt.role !== "owner" && ["co_owner", "admin"].includes(t.role)) throw new HttpError(403, "Only the owner can change admins");
     const pw = String(req.body?.password || "");
     if (pw.length < 6 || pw.length > 128) throw new HttpError(400, "Password must be 6 to 128 characters.");
     await db.execute({ sql: "UPDATE users SET encrypted_password = ?, sessions_valid_after = ? WHERE id = ?", args: [await bcrypt.hash(pw, 10), nowIso(), t.id] });
@@ -531,7 +538,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
 
   app.post("/api/admin/announce", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    if (!["admin", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
+    if (!["admin", "co_owner", "owner"].includes(req.wt.role)) throw new HttpError(403, "Admins only");
     const message = String(req.body?.message || "").trim();
     if (!message || message.length > 1000) throw new HttpError(400, "Announcement must be 1 to 1000 characters.");
     await ensureNotifAccount();

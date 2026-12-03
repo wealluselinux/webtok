@@ -17,7 +17,8 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
     const media_url = String(req.body?.media_url || "").trim();
     const media_type = req.body?.media_type === "video" ? "video" : "image";
     const caption = String(req.body?.caption || "").trim().slice(0, 140);
-    if (!media_url || (R2_PUBLIC_URL && !media_url.startsWith(R2_PUBLIC_URL + "/"))) throw new HttpError(400, "Invalid story media URL");
+    const isGDriveMedia = /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}$/.test(media_url);
+    if (!media_url || (!isGDriveMedia && R2_PUBLIC_URL && !media_url.startsWith(R2_PUBLIC_URL + "/"))) throw new HttpError(400, "Invalid story media URL");
     const id = crypto.randomUUID(), ts = nowIso(), exp = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
     await db.execute({ sql: "INSERT INTO stories (id, user_id, media_url, media_type, caption, created_at, expires_at) VALUES (?,?,?,?,?,?,?)", args: [id, uid, media_url, media_type, caption, ts, exp] });
     return { data: { id, user_id: uid, media_url, media_type, caption, created_at: ts, expires_at: exp }, error: null };

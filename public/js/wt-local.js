@@ -1,6 +1,6 @@
 /* Drop-in replacement for the Supabase browser client.
    The site's other scripts still call supabase.createClient(...), sb.from(...), sb.auth..., sb.storage..., sb.rpc(...).
-   Here those calls go to our own server (/api/...), which uses Turso for data and Cloudflare R2 for files. */
+   Here those calls go to our own server (/api/...), which uses Turso for data and Cloudflare R2 / Google Drive for files. */
 (function () {
   const KEY = "wt_session";
   const listeners = [];
@@ -113,7 +113,7 @@
     if (cur) out.push(cur);
     return out;
   }
-  function parseOr(str) {   // "a.eq.1,and(b.eq.2,c.eq.3)" -> groups joined by OR, each group joined by AND
+  function parseOr(str) {
     return splitTop(str).map(part => {
       const m = /^and\((.*)\)$/.exec(part);
       return (m ? splitTop(m[1]) : [part]).map(c => { const [col, op, ...rest] = c.split("."); return { c: col, o: op, v: rest.join(".") }; });
@@ -178,8 +178,9 @@
     return ch;
   }
 
-  /* ---- file storage on Cloudflare R2 ---- */
+  /* ---- file storage on Cloudflare R2 / Google Drive ---- */
   const publicBase = () => ((window.WT_CONFIG || {}).R2_PUBLIC_URL || "").replace(/\/$/, "");
+  const gdriveUrls = new Map();
   const storage = {
     from(bucket) {
       return {
@@ -188,10 +189,30 @@
           const contentType = opts.contentType || body.type || "application/octet-stream";
           const pre = await post("/api/storage/presign", { bucket, path, contentType }, t);
           if (!pre.ok) return { data: null, error: errOf(pre) };
+          if (pre.json && pre.json.provider === "gdrive") {
+            const up = await fetch(pre.json.uploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": contentType, Authorization: "Bearer " + t },
+              body
+            });
+            const j = await up.json().catch(() => ({}));
+            if (!up.ok || j.error || !j.data?.publicUrl) {
+              return { data: null, error: { message: (j.error && j.error.message) || ("Upload failed (" + up.status + ")") } };
+            }
+            const sp = j.data.storagePath || path;
+            gdriveUrls.set(path, j.data.publicUrl);
+            gdriveUrls.set(sp, j.data.publicUrl);
+            return { data: { path: sp, publicUrl: j.data.publicUrl }, error: null };
+          }
           const up = await fetch(pre.json.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body });
           return up.ok ? { data: { path }, error: null } : { data: null, error: { message: "Upload failed (" + up.status + ")" } };
         },
-        getPublicUrl(path) { return { data: { publicUrl: `${publicBase()}/${bucket}/${path}` } }; },
+        getPublicUrl(path) {
+          const p = String(path || "");
+          if (p.startsWith("gdrive:")) return { data: { publicUrl: `/api/media/gdrive/${p.slice(7)}` } };
+          if (gdriveUrls.has(p)) return { data: { publicUrl: gdriveUrls.get(p) } };
+          return { data: { publicUrl: `${publicBase()}/${bucket}/${p}` } };
+        },
         async remove(paths) {
           const r = await post("/api/storage/remove", { bucket, paths }, await token());
           return r.ok ? { data: paths, error: null } : { data: null, error: errOf(r) };
@@ -209,7 +230,7 @@
     },
     channel, removeChannel(ch) { if (ch && ch.unsubscribe) ch.unsubscribe(); },
   };
-  
+
   /* ---- Global Incoming Call Banner, Ringtone & Background WS ---- */
   (function () {
     let ringTimer = null, ringCtx = null, activeRingId = null;

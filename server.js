@@ -1,6 +1,6 @@
-/* Web Tok server: static site + JSON API on Turso (libSQL) with our own login, and Cloudflare R2 for video/avatar/sound files.
+/* Web Tok server: static site + JSON API on Turso (libSQL) with our own login, and Cloudflare R2 / Google Drive for video/avatar/sound files.
    Environment (set in Render): TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, JWT_SECRET, R2_ACCOUNT_ID, R2_BUCKET,
-   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL */
+   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL, STORAGE_PROVIDER, GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET, GDRIVE_REFRESH_TOKEN, GDRIVE_FOLDER_ID */
 const express = require("express");
 const http = require("http");
 const path = require("path");
@@ -9,6 +9,12 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { createClient } = require("@libsql/client");
+const {
+  isGDriveEnabled,
+  deleteFromGDrive,
+  isRecentGDriveUploadOwner,
+  mountGDriveRoutes
+} = require("./routes/gdrive-storage");
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -149,6 +155,8 @@ function cleanTheme(raw) {
   return out;
 }
 
+const GDRIVE_STORAGE_RE = /^gdrive:([A-Za-z0-9_-]{10,120})$/;
+
 async function prepareRow(t, raw, uid, op) {
   const T = TABLES[t], P = POLICY[t], row = {};
   for (const c of T.cols) if (raw && raw[c] !== undefined) row[c] = raw[c];
@@ -157,8 +165,14 @@ async function prepareRow(t, raw, uid, op) {
   if (T.cols.includes("created_at")) row.created_at = nowIso();
   if (t === "videos") {
     str(row.title, 1, 100, "title");
-    if (typeof row.storage_path !== "string" || !row.storage_path.startsWith(uid + "/") || /\.\./.test(row.storage_path)) throw new HttpError(400, "Invalid file path");
-    row.video_url = `${R2_PUBLIC_URL}/videos/${row.storage_path}`;
+    if (typeof row.storage_path === "string" && row.storage_path.startsWith("gdrive:")) {
+      const m = GDRIVE_STORAGE_RE.exec(row.storage_path);
+      if (!m) throw new HttpError(400, "Invalid Google Drive file path");
+      row.video_url = `/api/media/gdrive/${m[1]}`;
+    } else {
+      if (typeof row.storage_path !== "string" || !row.storage_path.startsWith(uid + "/") || /\.\./.test(row.storage_path)) throw new HttpError(400, "Invalid file path");
+      row.video_url = `${R2_PUBLIC_URL}/videos/${row.storage_path}`;
+    }
     row.orientation = ["portrait", "landscape", "square"].includes(row.orientation) ? row.orientation : "portrait";
     row.hashtags = cleanTags(row.hashtags);
     row.description = row.description != null ? String(row.description).trim().slice(0, 300) || null : null;
@@ -269,7 +283,7 @@ async function runQuery(p, uid) {
   throw new HttpError(400, "Unknown operation");
 }
 
-/* ---------------- Cloudflare R2 (lazy-loaded so the server starts without it) ---------------- */
+/* ---------------- Cloudflare R2 + Google Drive storage ---------------- */
 let s3 = null, S3 = null;
 function r2() {
   if (!s3) {
@@ -286,9 +300,25 @@ const BUCKETS = {
 };
 const SAFE_PATH = /^[A-Za-z0-9-]{8,64}\/[A-Za-z0-9._-]{1,120}$/;
 async function removeFromR2(keys) {
-  if (!keys.length || !process.env.R2_ACCESS_KEY_ID) return;
-  try { const { s3, S3 } = r2(); await s3.send(new S3.DeleteObjectsCommand({ Bucket: process.env.R2_BUCKET, Delete: { Objects: keys.map(Key => ({ Key })) } })); }
-  catch (e) { console.warn("R2 delete failed:", e.message); }
+  if (!Array.isArray(keys) || !keys.length) return;
+  const gdriveKeys = [];
+  const r2Keys = [];
+  for (const raw of keys) {
+    const k = String(raw || "").trim();
+    if (!k) continue;
+    if (k.startsWith("gdrive:") || k.startsWith("videos/gdrive:")) {
+      gdriveKeys.push(k);
+    } else {
+      r2Keys.push(k);
+    }
+  }
+  if (gdriveKeys.length) {
+    await deleteFromGDrive(gdriveKeys).catch(e => console.warn("GDrive delete failed:", e.message));
+  }
+  if (r2Keys.length && process.env.R2_ACCESS_KEY_ID) {
+    try { const { s3, S3 } = r2(); await s3.send(new S3.DeleteObjectsCommand({ Bucket: process.env.R2_BUCKET, Delete: { Objects: r2Keys.map(Key => ({ Key })) } })); }
+    catch (e) { console.warn("R2 delete failed:", e.message); }
+  }
 }
 
 /* ---------------- routes ---------------- */
@@ -315,9 +345,15 @@ const wrap = fn => async (req, res) => {
 };
 
 require("./routes/extras")({ app, server, db, run, wrap, uidFrom, HttpError, limit, weakPassword, nowIso, removeFromR2 });
+mountGDriveRoutes({ app, uidFrom, HttpError, limit });
 
 app.get("/config.js", (_q, res) => res.set("Cache-Control", "no-store").type("js")
-  .send("window.WT_CONFIG=" + JSON.stringify({ SUPABASE_URL: "local", SUPABASE_ANON_KEY: "local", R2_PUBLIC_URL }) + ";"));
+  .send("window.WT_CONFIG=" + JSON.stringify({
+    SUPABASE_URL: "local",
+    SUPABASE_ANON_KEY: "local",
+    R2_PUBLIC_URL,
+    STORAGE_PROVIDER: isGDriveEnabled() ? "gdrive" : "r2"
+  }) + ";"));
 app.get("/health", (_q, res) => res.json({ ok: true }));
 
 app.post("/api/auth/signup", limit(8, 600000), wrap(async req => {
@@ -389,6 +425,15 @@ app.post("/api/storage/presign", wrap(async req => {
   const { bucket, path: p, contentType } = req.body || {};
   if (!BUCKETS[bucket] || !BUCKETS[bucket].test(String(contentType))) throw new HttpError(400, "File type not allowed");
   if (!SAFE_PATH.test(String(p)) || !p.startsWith(uid + "/")) throw new HttpError(400, "Invalid path");
+  if (bucket === "videos" && isGDriveEnabled()) {
+    const baseName = path.basename(String(p));
+    return {
+      provider: "gdrive",
+      uploadUrl: "/api/media/gdrive/upload?name=" + encodeURIComponent(baseName),
+      publicUrl: null,
+      error: null
+    };
+  }
   const { s3, S3 } = r2();
   const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
   const uploadUrl = await getSignedUrl(s3, new S3.PutObjectCommand({ Bucket: process.env.R2_BUCKET, Key: `${bucket}/${p}`, ContentType: contentType }), { expiresIn: 900 });
@@ -398,7 +443,22 @@ app.post("/api/storage/remove", wrap(async req => {
   const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
   const { bucket, paths } = req.body || {};
   if (!BUCKETS[bucket] || !Array.isArray(paths)) throw new HttpError(400, "Bad request");
-  await removeFromR2(paths.filter(x => SAFE_PATH.test(String(x)) && x.startsWith(uid + "/")).slice(0, 50).map(x => `${bucket}/${x}`));
+  const toDelete = [];
+  for (const raw of paths.slice(0, 50)) {
+    const x = String(raw || "").trim();
+    if (bucket === "videos" && GDRIVE_STORAGE_RE.test(x)) {
+      const fileId = x.slice(7);
+      if (isRecentGDriveUploadOwner(fileId, uid)) {
+        toDelete.push(x);
+      } else {
+        const owned = await run("SELECT 1 FROM videos WHERE user_id = ? AND storage_path = ? LIMIT 1", [uid, x]);
+        if (owned.length) toDelete.push(x);
+      }
+    } else if (SAFE_PATH.test(x) && x.startsWith(uid + "/")) {
+      toDelete.push(`${bucket}/${x}`);
+    }
+  }
+  await removeFromR2(toDelete);
   return { data: true, error: null };
 }));
 
