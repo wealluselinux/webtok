@@ -1,6 +1,9 @@
-/* Admin panel: users, owner-only account deletion, content moderation, support tickets, log */
+/* Admin panel: users, role hierarchy (owner/co_owner/admin/moderator), temporary staff roles, content moderation, support tickets, applications, TikTok logs, audit log */
 const sbc = window.supabase.createClient();
 const $ = id => document.getElementById(id);
+const STAFF_ROLES = ["moderator", "admin", "co_owner", "owner"];
+const ROLE_RANK = { user: 0, moderator: 1, admin: 2, co_owner: 3, owner: 4, system: 5 };
+const ROLE_LABELS = { owner: "Owner", co_owner: "Co-Owner", admin: "Admin", moderator: "Moderator", user: "User" };
 let me = null;
 
 function h(tag, attrs, ...kids) {
@@ -27,7 +30,22 @@ async function api(path, body) {
   }
 }
 const when = iso => iso ? new Date(iso).toLocaleString() : "";
-function toast(msg) { const r = $("result"); r.classList.remove("hidden"); r.replaceChildren(h("div", { text: msg }), h("button", { class: "btn", style: "margin-top:8px", text: "Close", onclick: () => r.classList.add("hidden") })); }
+function timeLeft(iso) {
+  if (!iso) return "";
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "expired";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins}m left`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs}h ${mins % 60 ? (mins % 60) + "m " : ""}left`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d left`;
+}
+function toast(msg) {
+  const r = $("result");
+  r.classList.remove("hidden");
+  r.replaceChildren(h("div", { text: msg }), h("button", { class: "btn", style: "margin-top:8px", text: "Close", onclick: () => r.classList.add("hidden") }));
+}
 
 /* ----- users ----- */
 async function loadUsers() {
@@ -38,26 +56,52 @@ async function loadUsers() {
   if (!r.data.length) box.append(h("div", { class: "msg", text: "No users found." }));
   r.data.forEach(u => box.append(userCard(u)));
 }
+window.wtLoadUsers = loadUsers;
+
 function userCard(u) {
   const isOwner = u.role === "owner";
-  const canAct = !isOwner && (me === "owner" || u.role === "user");
+  const canAct = !isOwner && u.role !== "system" && (ROLE_RANK[me] || 0) > (ROLE_RANK[u.role] || 0);
+  const canResetPw = canAct && ["admin", "co_owner", "owner"].includes(me);
+  const canManageRoles = canAct && ["co_owner", "owner"].includes(me);
+  const canDeleteAcct = canAct && ["co_owner", "owner"].includes(me);
+
   const boxes = ["post", "comment", "message"].map(k => h("label", {}, h("input", { type: "checkbox", value: k, checked: u.restrictions.includes(k) || null, disabled: !canAct }), "can't " + k));
   const name = u.display_name || u.username || "(no profile)";
+  const roleLabel = ROLE_LABELS[u.role] || u.role;
+  const tempBadge = u.role_expires_at
+    ? h("span", { class: "badge", title: "Expires " + when(u.role_expires_at), text: "Temp · " + timeLeft(u.role_expires_at) })
+    : "";
+
+  const acts = [];
+  if (canResetPw) {
+    acts.push(h("button", { class: "btn", text: "Reset password", onclick: () => resetPw(u) }));
+  }
+  if (canManageRoles) {
+    acts.push(
+      h("button", { class: "btn", text: u.role === "admin" ? "Remove admin" : "Make admin", onclick: () => setRole(u, u.role === "admin" ? "user" : "admin") }),
+      h("button", { class: "btn", text: u.role === "moderator" ? "Remove mod" : "Make mod", onclick: () => setRole(u, u.role === "moderator" ? "user" : "moderator") }),
+      h("button", { class: "btn", text: "Temp role", onclick: () => grantTempRole(u) })
+    );
+  }
+  acts.push(h("button", { class: "btn " + (u.banned ? "" : "bad"), disabled: !canAct, text: u.banned ? "Unsuspend" : "Suspend", onclick: () => ban(u) }));
+  if (canDeleteAcct) {
+    acts.push(h("button", { class: "btn bad", text: "Delete account", onclick: () => deleteUser(u) }));
+  }
+
   const card = h("div", { class: "card" },
     h("div", { class: "line" },
       h("div", {}, h("span", { class: "name", text: name }), h("span", { class: "sub", text: "  @" + (u.username || "?") }),
-        u.role !== "user" ? h("span", { class: "badge role", text: u.role }) : "", u.banned ? h("span", { class: "badge bad", text: "suspended" }) : "",
+        u.role !== "user" ? h("span", { class: "badge role", text: roleLabel }) : "",
+        tempBadge,
+        u.banned ? h("span", { class: "badge bad", text: "suspended" }) : "",
         u.restrictions.length ? h("span", { class: "badge", text: "limited" }) : ""),
       h("div", { class: "sub", text: "Joined " + when(u.created_at) })),
-    h("div", { class: "sub", text: u.email + (u.ban_reason ? "  ·  reason: " + u.ban_reason : "") }),
-    h("div", { class: "acts" },
-      h("button", { class: "btn", disabled: !canAct, text: "Reset password", onclick: () => resetPw(u) }),
-      me === "owner" && !isOwner ? h("button", { class: "btn", text: u.role === "admin" ? "Remove admin" : "Make admin", onclick: () => setRole(u, u.role === "admin" ? "user" : "admin") }) : "",
-      h("button", { class: "btn " + (u.banned ? "" : "bad"), disabled: !canAct, text: u.banned ? "Unsuspend" : "Suspend", onclick: () => ban(u) }),
-      me === "owner" && !isOwner && u.role !== "system" ? h("button", { class: "btn bad", text: "Delete account", onclick: () => deleteUser(u) }) : ""),
+    h("div", { class: "sub", text: u.email + (u.ban_reason ? "  ·  reason: " + u.ban_reason : "") + (u.role_expires_at ? "  ·  temp role ends " + when(u.role_expires_at) : "") }),
+    h("div", { class: "acts" }, ...acts),
     h("div", { class: "acts" }, ...boxes, h("button", { class: "btn p", disabled: !canAct, text: "Save limits", onclick: () => saveLimits(u, card) })));
   return card;
 }
+
 async function resetPw(u) {
   const pw = await wtPrompt({
     title: `Set password for @${u.username}`,
@@ -74,17 +118,59 @@ async function resetPw(u) {
   if (r.error) return toast(`Password reset failed: ${r.error.message}`);
   toast(`Password updated for @${r.data.username} (${r.data.email}).`);
 }
-async function setRole(u, role) {
+
+async function setRole(u, role, durationMinutes = 0) {
+  const roleName = ROLE_LABELS[role] || role;
+  const isDemote = role === "user";
   const ok = await wtConfirm({
-    title: role === "admin" ? `Make @${u.username} an admin?` : `Remove admin from @${u.username}?`,
-    message: role === "admin" ? "They will be able to moderate users and content." : "They will return to a regular user account.",
+    title: isDemote ? `Remove staff role from @${u.username}?` : `Make @${u.username} a ${roleName}?`,
+    message: isDemote
+      ? "They will return to a regular user account."
+      : durationMinutes > 0
+        ? `They will get temporary ${roleName} access for ${durationMinutes} minute(s) and automatically return to a regular user afterward.`
+        : `They will be granted ${roleName} access on Web Tok.`,
     icon: "admin_panel_settings",
-    confirmText: role === "admin" ? "Make admin" : "Remove",
-    danger: role !== "admin"
+    confirmText: isDemote ? "Remove" : `Make ${roleName}`,
+    danger: isDemote
   });
   if (!ok) return;
-  const r = await api("/api/admin/set-role", { userId: u.id, role }); if (r.error) toast(r.error.message); loadUsers();
+  const r = await api("/api/admin/set-role", { userId: u.id, role, durationMinutes });
+  if (r.error) return toast(r.error.message);
+  toast(r.data?.role_expires_at
+    ? `Granted @${u.username} temporary ${roleName} until ${when(r.data.role_expires_at)}.`
+    : `Updated @${u.username} to ${roleName}.`);
+  loadUsers();
 }
+
+async function grantTempRole(u) {
+  const pickRole = await wtPrompt({
+    title: `Temporary staff role for @${u.username}`,
+    message: 'Type "moderator" or "admin":',
+    placeholder: "moderator or admin",
+    defaultValue: "moderator",
+    icon: "schedule",
+    confirmText: "Next"
+  });
+  if (pickRole === null) return;
+  const role = pickRole.trim().toLowerCase();
+  if (!["moderator", "admin"].includes(role)) return toast('Role must be "moderator" or "admin".');
+  const minsRaw = await wtPrompt({
+    title: `How long should @${u.username} have ${ROLE_LABELS[role]}?`,
+    message: "Enter duration in minutes (e.g. 30 for 30m, 60 for 1h, 1440 for 24h, 10080 for 7d):",
+    placeholder: "60",
+    defaultValue: "60",
+    icon: "timer",
+    confirmText: "Grant temp role"
+  });
+  if (minsRaw === null) return;
+  const mins = Math.round(Number(minsRaw));
+  if (!Number.isFinite(mins) || mins < 1 || mins > 525600) return toast("Enter a number between 1 and 525600 minutes.");
+  const r = await api("/api/admin/set-role", { userId: u.id, role, durationMinutes: mins });
+  if (r.error) return toast(r.error.message);
+  toast(`Granted @${u.username} temporary ${ROLE_LABELS[role]} until ${when(r.data?.role_expires_at)}.`);
+  loadUsers();
+}
+
 async function ban(u) {
   let reason = "";
   if (!u.banned) {
@@ -100,6 +186,7 @@ async function ban(u) {
   }
   const r = await api("/api/admin/ban", { userId: u.id, banned: !u.banned, reason }); if (r.error) toast(r.error.message); loadUsers();
 }
+
 async function deleteUser(u) {
   const ok = await wtConfirm({
     title: `Delete @${u.username}?`,
@@ -114,6 +201,7 @@ async function deleteUser(u) {
   toast(`Deleted account @${r.data.username || "?"} (${r.data.email}).`);
   loadUsers();
 }
+
 async function saveLimits(u, card) {
   const list = [...card.querySelectorAll("input[type=checkbox]:checked")].map(x => x.value);
   const r = await api("/api/admin/restrict", { userId: u.id, restrictions: list }); toast(r.error ? r.error.message : `Saved limits for @${u.username}.`); loadUsers();
@@ -167,7 +255,7 @@ async function loadSupport() {
       loadSupport();
     };
     const repliesEl = (t.replies || []).map(rep => h("div", { class: "tk-rep" + (rep.is_admin ? " adm" : "") },
-      h("div", { class: "sub", text: `${rep.is_admin ? "Admin (@" + (rep.username || "staff") + ")" : "@" + (rep.username || "user")} · ${when(rep.created_at)}` }),
+      h("div", { class: "sub", text: `${rep.is_admin ? "Staff (@" + (rep.username || "staff") + ")" : "@" + (rep.username || "user")} · ${when(rep.created_at)}` }),
       h("div", { text: rep.body, style: "white-space:pre-wrap;margin-top:3px" })
     ));
     box.append(h("div", { class: "card" },
@@ -183,8 +271,7 @@ async function loadSupport() {
   });
 }
 
-
-/* ----- admin applications (AI_ADMINFROM_CHECKER + owner Yes/No) ----- */
+/* ----- admin applications (AI_ADMINFROM_CHECKER + owner/co-owner Yes/No) ----- */
 async function loadApps() {
   const box = $("apps"); box.replaceChildren(h("div", { class: "msg", text: "Loading admin applications…" }));
   const r = await api("/api/admin/applications");
@@ -199,7 +286,7 @@ async function loadApps() {
     const statusBadge = h("span", { class: "badge " + (a.status === "approved" ? "ok" : a.status === "denied" ? "bad" : "role"), text: a.status });
     const acts = [];
     if (a.status === "pending") {
-      if (me === "owner") {
+      if (["owner", "co_owner"].includes(me)) {
         acts.push(
           h("button", { class: "btn p", text: "Yes · Approve & Make Admin", onclick: async () => {
             const ok = await wtConfirm({ title: `Approve @${a.username || "user"}?`, message: "This will grant them Admin access right away.", icon: "verified_user", confirmText: "Yes, make admin" });
@@ -226,7 +313,7 @@ async function loadApps() {
           }})
         );
       } else {
-        acts.push(h("div", { class: "sub", text: "Awaiting owner decision (Yes/No)." }));
+        acts.push(h("div", { class: "sub", text: "Awaiting owner / co-owner decision (Yes/No)." }));
       }
     }
     box.append(h("div", { class: "card" },
@@ -244,8 +331,7 @@ async function loadApps() {
   });
 }
 
-
-/* ----- tiktok auto-uploader logs (admin + owner) ----- */
+/* ----- tiktok auto-uploader logs (admin + co_owner + owner) ----- */
 async function loadTikTokLogs() {
   const box = $("ttLogs");
   if (!box) return;
@@ -287,7 +373,7 @@ async function loadTikTokLogs() {
   }
 }
 
-/* ----- log (owner only) ----- */
+/* ----- log (owner & co_owner) ----- */
 async function loadLog() {
   const box = $("log"); box.replaceChildren();
   const r = await api("/api/admin/log");
@@ -300,11 +386,11 @@ async function loadLog() {
   const tabsBar = document.querySelector(".tabs");
   const appEl = $("app");
   if (tabsBar && appEl && !$("ttLogs")) {
-    const btn = h("button", { class: "tab", "data-tab": "ttLogs", text: "TikTok Logs" });
+    const btn = h("button", { class: "btn", id: "ttLogsTab", "data-tab": "ttLogs", text: "TikTok Logs" });
     const logTab = $("logTab");
     if (logTab && logTab.parentNode === tabsBar) tabsBar.insertBefore(btn, logTab);
     else tabsBar.append(btn);
-    appEl.append(h("div", { id: "ttLogs", class: "hidden" }));
+    appEl.append(h("section", { id: "ttLogs", class: "hidden" }));
   }
 })();
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
@@ -320,7 +406,7 @@ let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUs
 
 (async () => {
   const r = await api("/api/admin/me");
-  if (r.error || !["admin", "owner"].includes(r.data?.role)) {
+  if (r.error || !STAFF_ROLES.includes(r.data?.role)) {
     $("app")?.remove();
     const denied = $("denied");
     const isGuest = !!r.error?.guest;
@@ -361,7 +447,7 @@ let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUs
 
     denied.replaceChildren(
       h("div", { class: "name", text: isGuest ? "Guest accounts can't access the Admin panel." : "You don't have access to this page." }),
-      h("div", { class: "sub", style: "margin:8px 0 14px", text: isGuest ? "This is a guest session. Sign in with an admin or owner account to use this feature." : "Only admins and the owner can open the Admin panel. Want to apply?" }),
+      h("div", { class: "sub", style: "margin:8px 0 14px", text: isGuest ? "This is a guest session. Sign in with a staff account to use this feature." : "Only staff (moderators, admins, co-owner, and owner) can open the Admin panel. Want to apply?" }),
       statusWrap,
       h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
         applyBtn,
@@ -372,7 +458,20 @@ let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUs
     denied.classList.remove("hidden");
     return;
   }
-  me = r.data.role; $("app").classList.remove("hidden");
-  if (me === "owner") $("logTab").classList.remove("hidden");
+
+  me = r.data.role;
+  $("app").classList.remove("hidden");
+  const hdrTitle = document.querySelector("header h1");
+  if (hdrTitle) {
+    hdrTitle.append(h("span", { class: "badge role", style: "font-size:13px;vertical-align:middle", text: ROLE_LABELS[me] || me }));
+    if (r.data.role_expires_at) {
+      hdrTitle.append(h("span", { class: "badge", style: "font-size:12px;vertical-align:middle", title: "Expires " + when(r.data.role_expires_at), text: "Temp · " + timeLeft(r.data.role_expires_at) }));
+    }
+  }
+  if (["owner", "co_owner"].includes(me)) $("logTab")?.classList.remove("hidden");
+  if (me === "moderator") {
+    $("appsTab")?.classList.add("hidden");
+    $("ttLogsTab")?.classList.add("hidden");
+  }
   loadUsers();
 })();

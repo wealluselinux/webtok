@@ -87,7 +87,7 @@
           if (el.closest("#wtAdminToolsWrap")) return;
           const txt = (el.textContent || "").trim().toLowerCase();
           if (
-            /\b(make admin|remove admin|reset password|set password|delete account|delete user|send announcement|announce|admin log)\b/.test(txt) ||
+            /\b(make admin|remove admin|make mod|remove mod|temp role|reset password|set password|delete account|delete user|send announcement|announce|admin log)\b/.test(txt) ||
             txt === "log" || txt === "logs" || txt === "applications"
           ) {
             el.style.display = "none";
@@ -120,6 +120,7 @@
         st.id = "wt-admin-tabs-css";
         st.textContent = `
           #wtAdminToolsWrap{display:flex;flex-direction:column;gap:12px;margin:14px 0}
+          #wtAdminToolsWrap input,#wtAdminToolsWrap select,#wtAdminToolsWrap textarea{margin-bottom:0}
           .wt-adm-tabbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-radius:var(--r-xl,20px);background:var(--card,#1e1d24);border:1px solid rgba(255,255,255,.08)}
           .wt-adm-tabbar .wt-adm-lbl{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted,#aaa);margin-right:4px}
           .wt-adm-tab{border:0;border-radius:999px;padding:8px 15px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--surface,#2b2930);color:var(--text,#fff);transition:background .15s,color .15s}
@@ -291,39 +292,77 @@
           roleCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(168,85,247,.35)";
           roleCard.innerHTML = `
             <b style="font-size:17px;display:flex;align-items:center;gap:8px">
-              <span class="ms fill" style="color:#c084fc">shield_person</span>Assign Staff Roles
+              <span class="ms fill" style="color:#c084fc">shield_person</span>Assign Staff Roles (Permanent or Temporary)
             </b>
-            <div style="font-size:13px;color:var(--muted)">${role === "owner" ? "Assign Moderators, Admins, or 1 Co-Owner (max 1 Co-Owner at a time)." : "Assign Moderators or Admins (all actions are logged)."}</div>
+            <div style="font-size:13px;color:var(--muted)">${role === "owner" ? "Assign permanent or temporary Moderators, Admins, or 1 Co-Owner (max 1 Co-Owner at a time)." : "Assign permanent or temporary Moderators or Admins (all actions are logged)."}</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <input type="text" id="wtRoleUser" placeholder="@username" style="flex:1;min-width:150px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
-              <select id="wtRoleSel" style="background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+              <input type="text" id="wtRoleUser" placeholder="@username" style="flex:1;min-width:150px;width:auto;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+              <select id="wtRoleSel" style="width:auto;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
                 <option value="moderator">Moderator</option>
                 <option value="admin">Admin</option>
                 ${role === "owner" ? '<option value="co_owner">Co-Owner (Max 1)</option>' : ''}
                 <option value="user">Regular User (Demote)</option>
               </select>
+              <select id="wtRoleDur" style="width:auto;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit" title="How long the role lasts">
+                <option value="0">Permanent</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="360">6 hours</option>
+                <option value="1440">24 hours</option>
+                <option value="4320">3 days</option>
+                <option value="10080">7 days</option>
+                <option value="custom">Custom minutes…</option>
+              </select>
+              <input type="number" id="wtRoleCustomMins" min="1" max="525600" placeholder="Minutes" style="display:none;width:110px;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
               <button type="button" class="btn primary sm" id="wtRoleSaveBtn">Set Role</button>
             </div>
             <div id="wtRoleHint" style="font-size:13px"></div>`;
           otherPane.appendChild(roleCard);
 
+          const roleSelEl = roleCard.querySelector("#wtRoleSel");
+          const durSelEl = roleCard.querySelector("#wtRoleDur");
+          const customMinsEl = roleCard.querySelector("#wtRoleCustomMins");
+          const syncDurVis = () => {
+            const isDemote = roleSelEl.value === "user";
+            durSelEl.style.display = isDemote ? "none" : "";
+            customMinsEl.style.display = (!isDemote && durSelEl.value === "custom") ? "" : "none";
+          };
+          roleSelEl.onchange = syncDurVis;
+          durSelEl.onchange = syncDurVis;
+
           roleCard.querySelector("#wtRoleSaveBtn").onclick = async () => {
             const username = roleCard.querySelector("#wtRoleUser").value.trim();
-            const targetRole = roleCard.querySelector("#wtRoleSel").value;
+            const targetRole = roleSelEl.value;
             const hint = roleCard.querySelector("#wtRoleHint");
             if (!username) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = "Enter a @username."; return; }
+            let durationMinutes = 0;
+            if (targetRole !== "user") {
+              if (durSelEl.value === "custom") {
+                durationMinutes = Math.round(Number(customMinsEl.value));
+                if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 525600) {
+                  hint.style.color = "var(--bad, #fb7185)";
+                  hint.textContent = "Enter a custom duration between 1 and 525,600 minutes.";
+                  return;
+                }
+              } else {
+                durationMinutes = Number(durSelEl.value) || 0;
+              }
+            }
             hint.style.color = "var(--muted)"; hint.textContent = "Updating role...";
             try {
               const t = await getAdminToken();
               const r = await fetch("/api/admin/set-role", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
-                body: JSON.stringify({ username, role: targetRole })
+                body: JSON.stringify({ username, role: targetRole, durationMinutes })
               });
               const j = await r.json().catch(() => ({}));
               if (!r.ok || j.error) throw new Error(j.error?.message || "Failed to update role");
               hint.style.color = "var(--ok, #34d399)";
-              hint.textContent = `Updated @${j.data.username} to ${j.data.role}.`;
+              const expTxt = j.data?.role_expires_at ? ` (temporary, expires ${new Date(j.data.role_expires_at).toLocaleString()})` : "";
+              hint.textContent = `Saved! Updated @${j.data.username} to ${j.data.role}${expTxt}.`;
+              if (typeof window.wtLoadUsers === "function") window.wtLoadUsers();
             } catch (e) {
               hint.style.color = "var(--bad, #fb7185)";
               hint.textContent = e.message;
@@ -347,7 +386,7 @@
             <button type="button" class="btn tonal sm wt-qcoin" data-amt="1000">+1,000</button>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Custom amount (e.g. 500)" style="flex:1;min-width:160px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Custom amount (e.g. 500)" style="flex:1;min-width:160px;width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
             <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
           </div>
           <div id="admCoinHint" style="font-size:13px"></div>`;
@@ -529,10 +568,11 @@
               return;
             }
             box.innerHTML = list.map(a => `
-              <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--surface);cursor:pointer">
+              <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--surface);cursor:pointer;flex-wrap:wrap">
                 <input type="checkbox" class="wt-adm-chk" value="${a.id}">
                 <b>@${String(a.username || "?").replace(/</g, "&lt;")}</b>
                 <span style="padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.12);font-size:11px">${String(a.role || "admin").replace(/</g, "&lt;")}</span>
+                ${a.role_expires_at ? `<span style="padding:2px 7px;border-radius:999px;background:rgba(168,85,247,.25);font-size:11px">Temp · ends ${new Date(a.role_expires_at).toLocaleString()}</span>` : ""}
                 <span style="color:var(--muted);font-size:12px">${String(a.email || "").replace(/</g, "&lt;")}</span>
               </label>`).join("");
           } catch (e) {
@@ -567,6 +607,7 @@
             hint.style.color = "var(--ok, #34d399)";
             hint.textContent = `Removed and notified ${j.data?.removedCount || 0} staff member(s).`;
             loadRoster();
+            if (typeof window.wtLoadUsers === "function") window.wtLoadUsers();
           } catch (e) {
             hint.style.color = "var(--bad, #fb7185)";
             hint.textContent = e.message;
@@ -587,11 +628,11 @@
           </b>
           <div style="font-size:13px;color:var(--muted)">Type <b>DELETE EVERYONE</b> to confirm. Staff accounts (Owner, Co-Owner, Admins, Moderators) are always preserved.</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <select id="wtWipeMode" style="background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <select id="wtWipeMode" style="width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
               <option value="videos_only">Delete ALL Videos (Keep User Accounts)</option>
               <option value="accounts_and_videos">Delete ALL Non-Staff Accounts & Their Videos</option>
             </select>
-            <input type="text" id="wtWipeConfirm" placeholder='Type "DELETE EVERYONE"' style="flex:1;min-width:170px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <input type="text" id="wtWipeConfirm" placeholder='Type "DELETE EVERYONE"' style="flex:1;min-width:170px;width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
             <button type="button" class="btn sm" id="wtWipeBtn" style="background:#be123c;color:#fff">Execute Wipe</button>
           </div>
           <div id="wtWipeHint" style="font-size:13px"></div>`;

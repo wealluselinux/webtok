@@ -52,7 +52,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     }
     const ucols = (await db.execute("PRAGMA table_info(users)")).rows.map(r => r[1]);
     for (const [n, d] of [["role", "TEXT NOT NULL DEFAULT 'user'"], ["restrictions", "TEXT NOT NULL DEFAULT '[]'"], ["banned", "INTEGER NOT NULL DEFAULT 0"],
-      ["ban_reason", "TEXT"], ["sessions_valid_after", "TEXT"], ["tos_accepted_at", "TEXT"], ["tos_version", "TEXT"], ["last_login_at", "TEXT"], ["role_since", "TEXT"]]) {
+      ["ban_reason", "TEXT"], ["sessions_valid_after", "TEXT"], ["tos_accepted_at", "TEXT"], ["tos_version", "TEXT"], ["last_login_at", "TEXT"], ["role_since", "TEXT"], ["role_expires_at", "TEXT"]]) {
       if (!ucols.includes(n)) await db.execute(`ALTER TABLE users ADD COLUMN ${n} ${d}`);
     }
     await db.batch([
@@ -113,15 +113,41 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
 
   /* ---------- who is this person right now? (cached for 20 seconds) ---------- */
   const cache = new Map();
+  async function expireUserRoleIfDue(uid, u) {
+    if (!u || !u.role_expires_at || !["moderator", "admin", "co_owner"].includes(u.role)) return u;
+    const expMs = Date.parse(u.role_expires_at);
+    if (!Number.isFinite(expMs) || expMs > Date.now()) return u;
+    const prevRole = u.role;
+    const ts = nowIso();
+    await db.execute({ sql: "UPDATE users SET role = 'user', role_since = NULL, role_expires_at = NULL WHERE id = ?", args: [uid] });
+    cache.delete(uid);
+    const labelRole = prevRole === "co_owner" ? "Co-Owner" : prevRole === "admin" ? "Admin" : "Moderator";
+    await db.execute({
+      sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+      args: [NOTIF_ID, uid, `Your temporary Web Tok ${labelRole} role has expired, and your account has returned to a regular user.`, ts]
+    }).catch(() => {});
+    await db.execute({
+      sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+      args: [NOTIF_ID, "temp_role_expired", `User ${uid} temporary ${prevRole} role expired`, ts]
+    }).catch(() => {});
+    return { ...u, role: "user", role_since: null, role_expires_at: null };
+  }
+
   async function stateOf(uid) {
     const c = cache.get(uid);
     if (c && c.t > Date.now()) return c.s;
-    const u = (await run("SELECT role, banned, ban_reason, restrictions, sessions_valid_after FROM users WHERE id = ?", [uid]))[0];
+    let u = (await run("SELECT role, role_expires_at, banned, ban_reason, restrictions, sessions_valid_after FROM users WHERE id = ?", [uid]))[0];
+    if (u) u = await expireUserRoleIfDue(uid, u);
     const s = u ? {
-      role: u.role, banned: !!u.banned, reason: u.ban_reason, restrictions: safeArr(u.restrictions),
+      role: u.role, role_expires_at: u.role_expires_at || null, banned: !!u.banned, reason: u.ban_reason, restrictions: safeArr(u.restrictions),
       after: u.sessions_valid_after ? Date.parse(u.sessions_valid_after) : 0
     } : null;
-    cache.set(uid, { s, t: Date.now() + 20000 });
+    let ttl = Date.now() + 20000;
+    if (s && s.role_expires_at) {
+      const expMs = Date.parse(s.role_expires_at);
+      if (Number.isFinite(expMs) && expMs < ttl) ttl = Math.max(Date.now() + 1000, expMs);
+    }
+    cache.set(uid, { s, t: ttl });
     return s;
   }
   const forget = uid => cache.delete(uid);
@@ -460,9 +486,10 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   /* ---------- public profile role badge (no sensitive fields) ---------- */
   app.get("/api/profiles/:id/badge", wrap(async req => {
     const id = String(req.params.id || "");
-    const u = (await run("SELECT role, role_since, created_at FROM users WHERE id = ?", [id]))[0];
-    if (!u || !["owner", "co_owner", "admin", "moderator"].includes(u.role)) return { data: { role: "user", role_since: null }, error: null };
-    return { data: { role: u.role, role_since: u.role_since || u.created_at || null }, error: null };
+    let u = (await run("SELECT role, role_since, role_expires_at, created_at FROM users WHERE id = ?", [id]))[0];
+    if (u) u = await expireUserRoleIfDue(id, u);
+    if (!u || !["owner", "co_owner", "admin", "moderator"].includes(u.role)) return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
+    return { data: { role: u.role, role_since: u.role_since || u.created_at || null, role_expires_at: u.role_expires_at || null }, error: null };
   }));
 
   /* ---------- account credentials & verification ---------- */

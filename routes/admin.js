@@ -51,14 +51,54 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     return c.join("");
   };
 
+  function formatDurationLabel(mins) {
+    const m = Math.round(mins);
+    if (m < 60) return `${m} minute${m === 1 ? "" : "s"}`;
+    if (m % 1440 === 0) { const d = m / 1440; return `${d} day${d === 1 ? "" : "s"}`; }
+    if (m % 60 === 0) { const h = m / 60; return `${h} hour${h === 1 ? "" : "s"}`; }
+    const h = Math.floor(m / 60), r = m % 60;
+    return `${h}h ${r}m`;
+  }
+
+  async function expireTempRoles() {
+    try {
+      const rows = await run(
+        `SELECT u.id, u.email, u.role, u.role_expires_at, p.username
+         FROM users u LEFT JOIN profiles p ON p.id = u.id
+         WHERE u.role_expires_at IS NOT NULL AND u.role IN ('moderator', 'admin', 'co_owner')`
+      );
+      const now = Date.now();
+      for (const r of rows) {
+        const exp = Date.parse(r.role_expires_at);
+        if (Number.isFinite(exp) && exp <= now) {
+          const ts = nowIso();
+          await db.execute({ sql: "UPDATE users SET role = 'user', role_since = NULL, role_expires_at = NULL WHERE id = ?", args: [r.id] });
+          forget(r.id);
+          const roleName = r.role === "co_owner" ? "Co-Owner" : r.role === "admin" ? "Admin" : "Moderator";
+          await db.execute({
+            sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+            args: [NOTIF_ID, r.id, `Your temporary Web Tok ${roleName} role has expired, and your account has returned to a regular user.`, ts]
+          }).catch(() => {});
+          await db.execute({
+            sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+            args: [NOTIF_ID, "temp_role_expired", `@${r.username || "?"} (${r.email}) temporary ${r.role} expired`, ts]
+          }).catch(() => {});
+        }
+      }
+    } catch {}
+  }
+
   app.get("/api/admin/me", wrap(async req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
-    return { data: { role: req.wt.role }, error: null };
+    await expireTempRoles();
+    const fresh = (await run("SELECT role, role_expires_at FROM users WHERE id = ?", [req.wt.uid]))[0];
+    return { data: { role: fresh?.role || req.wt.role, role_expires_at: fresh?.role_expires_at || null }, error: null };
   }));
   app.get("/api/admin/users", wrap(async req => {
     needAdmin(req);
+    await expireTempRoles();
     const q = String(req.query.q || "").trim().slice(0, 60), like = `%${q}%`;
-    const rows = await run(`SELECT u.id, u.email, u.role, u.banned, u.ban_reason, u.restrictions, u.created_at, u.tos_accepted_at, p.username, p.display_name
+    const rows = await run(`SELECT u.id, u.email, u.role, u.role_since, u.role_expires_at, u.banned, u.ban_reason, u.restrictions, u.created_at, u.tos_accepted_at, p.username, p.display_name
       FROM users u LEFT JOIN profiles p ON p.id = u.id
       WHERE u.role != 'system' ${q ? "AND (u.email LIKE ? OR p.username LIKE ? OR p.display_name LIKE ?)" : ""} ORDER BY u.created_at DESC LIMIT 60`, q ? [like, like, like] : []);
     return { data: rows.map(r => ({ ...r, banned: !!r.banned, restrictions: safeArr(r.restrictions) })), error: null };
@@ -85,8 +125,9 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
   app.get("/api/admin/admins", wrap(async req => {
     const me = needAdmin(req);
     if (me.role !== "owner") throw new HttpError(403, "Only the owner can view the admin removal roster.");
+    await expireTempRoles();
     const rows = await run(
-      `SELECT u.id, u.email, u.role, u.role_since, p.username, p.display_name
+      `SELECT u.id, u.email, u.role, u.role_since, u.role_expires_at, p.username, p.display_name
        FROM users u LEFT JOIN profiles p ON p.id = u.id
        WHERE u.role IN ('co_owner', 'admin', 'moderator')
        ORDER BY CASE u.role WHEN 'co_owner' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, u.role_since DESC, u.created_at DESC`
@@ -123,7 +164,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     }
 
     for (const t of targets) {
-      await db.execute({ sql: "UPDATE users SET role = 'user', role_since = NULL WHERE id = ?", args: [t.id] });
+      await db.execute({ sql: "UPDATE users SET role = 'user', role_since = NULL, role_expires_at = NULL WHERE id = ?", args: [t.id] });
       forget(t.id);
       await notifyAdminRemoved(t.id, reason);
     }
@@ -167,14 +208,40 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
       }
     }
 
+    const rawDur = req.body?.durationMinutes;
+    let durationMinutes = 0;
+    if (rawDur !== undefined && rawDur !== null && rawDur !== "") {
+      const parsed = Number(rawDur);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 525600) {
+        throw new HttpError(400, "Duration must be between 1 minute and 1 year (525600 minutes), or 0 for permanent.");
+      }
+      durationMinutes = Math.round(parsed);
+    }
+    const roleExpiresAt = (reqRole !== "user" && durationMinutes > 0)
+      ? new Date(Date.now() + durationMinutes * 60000).toISOString()
+      : null;
+
     const wasStaff = ["moderator", "admin", "co_owner"].includes(t.role);
-    await db.execute({ sql: "UPDATE users SET role = ?, role_since = ? WHERE id = ?", args: [reqRole, reqRole === "user" ? null : nowIso(), t.id] });
+    await db.execute({
+      sql: "UPDATE users SET role = ?, role_since = ?, role_expires_at = ? WHERE id = ?",
+      args: [reqRole, reqRole === "user" ? null : nowIso(), roleExpiresAt, t.id]
+    });
     forget(t.id);
     if (wasStaff && reqRole === "user") {
       await notifyAdminRemoved(t.id, req.body?.reason);
+    } else if (reqRole !== "user") {
+      const roleName = reqRole === "co_owner" ? "Co-Owner" : reqRole === "admin" ? "Admin" : "Moderator";
+      const body = roleExpiresAt
+        ? `You have been granted temporary ${roleName} access on Web Tok for ${formatDurationLabel(durationMinutes)} (until ${new Date(roleExpiresAt).toUTCString()}). Open the Admin panel at /admin.`
+        : `You have been assigned the ${roleName} role on Web Tok. You can now open the Admin panel at /admin.`;
+      await db.execute({
+        sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+        args: [NOTIF_ID, t.id, body, nowIso()]
+      }).catch(() => {});
     }
-    await log(me, `set_role_${reqRole}`, `${label(t)} (${t.role} -> ${reqRole})`);
-    return { data: { userId: t.id, username: t.username, role: reqRole }, error: null };
+    const durNote = roleExpiresAt ? `, temp ${formatDurationLabel(durationMinutes)}` : "";
+    await log(me, `set_role_${reqRole}`, `${label(t)} (${t.role} -> ${reqRole}${durNote})`);
+    return { data: { userId: t.id, username: t.username, role: reqRole, role_expires_at: roleExpiresAt }, error: null };
   }));
   app.post("/api/admin/restrict", wrap(async req => {
     const me = needAdmin(req), t = await targetOf(req.body?.userId); mayAct(me, t);
