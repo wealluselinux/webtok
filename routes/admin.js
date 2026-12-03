@@ -4,29 +4,9 @@ const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
 const DEFAULT_ADMIN_REMOVAL_REASON = "We are resetting the Web Tok admin team and economy.";
 const STAFF_ROLES = ["moderator", "admin", "co_owner", "owner"];
 const ROLE_RANK = { user: 0, moderator: 1, admin: 2, co_owner: 3, owner: 4, system: 5 };
-const DEFAULT_VIDEO_WARN_LIMIT = 50;
 
 module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS }) {
   /* ---------- admin API ---------- */
-  let settingsReady = false;
-  async function ensureAdminSettings() {
-    if (settingsReady) return;
-    await db.execute(
-      `CREATE TABLE IF NOT EXISTS admin_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`
-    );
-    settingsReady = true;
-  }
-  async function getVideoWarnLimit() {
-    await ensureAdminSettings();
-    const row = (await run("SELECT value FROM admin_settings WHERE key = 'video_warn_limit'"))[0];
-    const n = Number(row?.value);
-    return Number.isFinite(n) && n >= 5 ? Math.floor(n) : DEFAULT_VIDEO_WARN_LIMIT;
-  }
-
   const needAdmin = req => {
     if (!req.wt) throw new HttpError(401, "Sign in required");
     if (!STAFF_ROLES.includes(req.wt.role)) throw new HttpError(403, "Staff only");
@@ -340,10 +320,9 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     return { data: await run(`SELECT l.action, l.detail, l.created_at, p.username AS admin FROM admin_log l LEFT JOIN profiles p ON p.id = l.admin_id ORDER BY l.id DESC LIMIT 100`), error: null };
   }));
 
-  /* ---------- Video Limit Warnings & Storage Cleanup ---------- */
+  /* ---------- Storage Cleanup & Video Stats ---------- */
   app.get("/api/admin/video-stats", wrap(async req => {
     needAdmin(req);
-    const videoLimit = await getVideoWarnLimit();
     const totalRow = (await run("SELECT COUNT(*) AS c FROM videos"))[0];
     const topUploaders = await run(
       `SELECT v.user_id AS id, p.username, p.display_name, u.email, u.role, COUNT(*) AS video_count
@@ -354,39 +333,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
        ORDER BY video_count DESC
        LIMIT 30`
     );
-    return { data: { videoLimit, totalVideos: Number(totalRow?.c || 0), topUploaders }, error: null };
-  }));
-
-  app.post("/api/admin/video-limit", wrap(async req => {
-    const me = needAdmin(req);
-    if (me.role !== "owner") throw new HttpError(403, "Only the owner can change the video warning limit.");
-    const limitVal = Math.floor(Number(req.body?.limit));
-    if (!Number.isFinite(limitVal) || limitVal < 5 || limitVal > 1000) {
-      throw new HttpError(400, "Enter a video warning limit between 5 and 1000.");
-    }
-    await ensureAdminSettings();
-    const ts = nowIso();
-    await db.execute({
-      sql: "INSERT INTO admin_settings (key, value, updated_at) VALUES ('video_warn_limit', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-      args: [String(limitVal), ts]
-    });
-    await log(me, "set_video_limit", `Set video warning limit to ${limitVal}`);
-    return { data: { videoLimit: limitVal }, error: null };
-  }));
-
-  app.post("/api/admin/warn-uploader", wrap(async req => {
-    const me = needAdmin(req);
-    const t = await targetOf(req.body?.userId);
-    const videoLimit = await getVideoWarnLimit();
-    const cntRow = (await run("SELECT COUNT(*) AS c FROM videos WHERE user_id = ?", [t.id]))[0];
-    const count = Number(cntRow?.c || 0);
-    const body = `Hey, you have posted ${count} videos and you might have hit the limit (${videoLimit}). If you post more videos, some of your videos might get deleted.`;
-    await db.execute({
-      sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
-      args: [NOTIF_ID, t.id, body, nowIso()]
-    });
-    await log(me, "warn_uploader", `Warned ${label(t)} (${count} videos / limit ${videoLimit})`);
-    return { data: { userId: t.id, username: t.username, count, videoLimit }, error: null };
+    return { data: { totalVideos: Number(totalRow?.c || 0), topUploaders }, error: null };
   }));
 
   app.post("/api/admin/purge-user-videos", wrap(async req => {
@@ -495,5 +442,5 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     return { data: { mode, deletedUsers: users.length, deletedVideos }, error: null };
   }));
 
-  return { needAdmin, log, getVideoWarnLimit };
+  return { needAdmin, log };
 };

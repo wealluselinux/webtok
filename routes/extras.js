@@ -419,23 +419,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
           const chk = await app.locals.checkMediaSafety({ text });
           if (!chk.safe) return deny(res, 403, `Upload blocked by safety filter: ${chk.reason}`);
         }
-        const uploaderUid = tok.sub;
-        res.on("finish", () => {
-          if (res.statusCode === 200) {
-            (async () => {
-              const lim = typeof getVideoWarnLimit === "function" ? await getVideoWarnLimit() : 50;
-              const row = (await run("SELECT COUNT(*) AS c FROM videos WHERE user_id = ?", [uploaderUid]))[0];
-              const count = Number(row?.c || 0);
-              if (count >= lim) {
-                const warnMsg = `Hey, you have posted ${count} videos and you might have hit the limit (${lim}). If you post more videos, some of your videos might get deleted.`;
-                await db.execute({
-                  sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
-                  args: [NOTIF_ID, uploaderUid, warnMsg, nowIso()]
-                });
-              }
-            })().catch(() => {});
-          }
-        });
       }
       if (req.method === "POST" && req.path === "/db" && body.table === "comments" && body.op === "insert" && body.data?.text && app.locals.checkTextSafety) {
         const chk = await app.locals.checkTextSafety(body.data.text, "Comment");
@@ -858,7 +841,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   }));
 
   const { touchPresence, notifyNewMessageAndMentions, requireMember } = require("./groups")({ app, server, db, run, wrap, uidFrom, HttpError, nowIso, stateOf, SECRET, NOTIF_ID, AI_ID });
-  const { needAdmin, log, getVideoWarnLimit } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS });
+  const { needAdmin, log } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS });
 
   require("./proxy")({ app, limit });
 

@@ -1,4 +1,4 @@
-/* Sidebar More-menu links (role-gated Admin panel + Tok Coins Shop), Admin Tok Coins grant UI, Profile Balance Chip, Capri/Turkey/Christmas/Profile Frames renderer & Big Update loader */
+/* Sidebar More-menu links (role-gated Admin panel + Tok Coins Shop), Admin Tok Coins grant UI, Profile Balance Chip, Capri/Turkey/Profile Frames renderer & Big Update loader */
 (function () {
   ["/js/big-update.js", "/js/e2ee-auto-sound.js"].forEach(srcPath => {
     if (!document.querySelector(`script[src="${srcPath}"]`)) {
@@ -87,7 +87,7 @@
           if (el.closest("#wtAdminToolsWrap")) return;
           const txt = (el.textContent || "").trim().toLowerCase();
           if (
-            /\b(make admin|remove admin|make mod|remove mod|temp role|reset password|set password|delete account|delete user|send announcement|announce|admin log)\b/.test(txt) ||
+            /\b(make admin|remove admin|reset password|set password|delete account|delete user|send announcement|announce|admin log)\b/.test(txt) ||
             txt === "log" || txt === "logs" || txt === "applications"
           ) {
             el.style.display = "none";
@@ -120,7 +120,6 @@
         st.id = "wt-admin-tabs-css";
         st.textContent = `
           #wtAdminToolsWrap{display:flex;flex-direction:column;gap:12px;margin:14px 0}
-          #wtAdminToolsWrap input,#wtAdminToolsWrap select,#wtAdminToolsWrap textarea{margin-bottom:0}
           .wt-adm-tabbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-radius:var(--r-xl,20px);background:var(--card,#1e1d24);border:1px solid rgba(255,255,255,.08)}
           .wt-adm-tabbar .wt-adm-lbl{font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted,#aaa);margin-right:4px}
           .wt-adm-tab{border:0;border-radius:999px;padding:8px 15px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--surface,#2b2930);color:var(--text,#fff);transition:background .15s,color .15s}
@@ -174,7 +173,7 @@
 
       wrap.appendChild(tabBar);
 
-      /* ==================== TAB 1: STORAGE (Video Limit Warnings & Storage Cleanup) ==================== */
+      /* ==================== TAB 1: STORAGE (Storage Cleanup & Video Stats) ==================== */
       const storagePane = addTab("storage", "Storage", "cloud_queue");
       const vidCard = document.createElement("div");
       vidCard.id = "wtVideoLimitCard";
@@ -182,15 +181,9 @@
       vidCard.style.cssText = "padding:18px;border-radius:var(--r-xl);background:var(--card);display:flex;flex-direction:column;gap:10px;border:1px solid rgba(56,189,248,.35)";
       vidCard.innerHTML = `
         <b style="font-size:17px;display:flex;align-items:center;gap:8px">
-          <span class="ms fill" style="color:#38bdf8">video_library</span>Video Limit Warnings & Storage Cleanup
+          <span class="ms fill" style="color:#38bdf8">video_library</span>Storage Cleanup & Video Stats
         </b>
         <div id="wtVidSummary" style="font-size:13px;color:var(--muted)">Loading upload stats...</div>
-        ${role === "owner" ? `
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <label style="font-size:13px">Auto-warn threshold:</label>
-          <input type="number" id="wtVidLimInput" min="5" max="1000" value="50" style="width:100px;background:var(--surface);border:0;border-radius:999px;padding:8px 12px;color:var(--text);font:inherit">
-          <button type="button" class="btn tonal sm" id="wtVidLimBtn">Save Limit</button>
-        </div>` : ""}
         <div id="wtTopUploaders" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;font-size:13px"></div>
         <div id="wtVidHint" style="font-size:13px"></div>`;
       storagePane.appendChild(vidCard);
@@ -204,39 +197,20 @@
           const j = await r.json().catch(() => ({}));
           if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
           const d = j.data || {};
-          sumEl.textContent = `Total videos: ${Number(d.totalVideos || 0).toLocaleString()} • Auto-warning triggers at ${d.videoLimit || 50} videos per user.`;
-          const limInp = vidCard.querySelector("#wtVidLimInput");
-          if (limInp) limInp.value = d.videoLimit || 50;
+          sumEl.textContent = `Total videos: ${Number(d.totalVideos || 0).toLocaleString()} (unlimited uploads enabled)`;
           const rows = d.topUploaders || [];
           if (!rows.length) { listEl.innerHTML = '<span style="color:var(--muted)">No videos uploaded yet.</span>'; return; }
           listEl.innerHTML = rows.map(u => `
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;background:var(--surface)">
               <b>@${String(u.username || "?").replace(/</g, "&lt;")}</b>
-              <span style="padding:2px 8px;border-radius:999px;background:${Number(u.video_count) >= (d.videoLimit || 50) ? '#e11d48' : 'rgba(255,255,255,.12)'};color:#fff;font-size:12px">${u.video_count} videos</span>
+              <span style="padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-size:12px">${u.video_count} videos</span>
               <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
-                <button type="button" class="btn tonal sm wt-warn-up" data-uid="${u.id}">Warn</button>
                 ${role === "owner" ? `
                 <button type="button" class="btn tonal sm wt-trim-up" data-uid="${u.id}" data-keep="25">Keep 25</button>
                 <button type="button" class="btn sm wt-purge-up" data-uid="${u.id}" style="background:#e11d48;color:#fff">Delete All</button>` : ""}
               </span>
             </div>`).join("");
 
-          listEl.querySelectorAll(".wt-warn-up").forEach(btn => {
-            btn.onclick = async () => {
-              const hint = vidCard.querySelector("#wtVidHint");
-              try {
-                const tok2 = await getAdminToken();
-                const resp = await fetch("/api/admin/warn-uploader", {
-                  method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok2 },
-                  body: JSON.stringify({ userId: btn.dataset.uid })
-                });
-                const resj = await resp.json().catch(() => ({}));
-                if (!resp.ok || resj.error) throw new Error(resj.error?.message || "Failed");
-                hint.style.color = "var(--ok, #34d399)";
-                hint.textContent = `Sent video-limit warning DM to @${resj.data.username} (${resj.data.count} videos).`;
-              } catch (e) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = e.message; }
-            };
-          });
           listEl.querySelectorAll(".wt-trim-up, .wt-purge-up").forEach(btn => {
             btn.onclick = async () => {
               const keepCount = Number(btn.dataset.keep || 0);
@@ -258,26 +232,6 @@
             };
           });
         } catch (e) { sumEl.textContent = e.message; }
-      }
-
-      const limBtn = vidCard.querySelector("#wtVidLimBtn");
-      if (limBtn) {
-        limBtn.onclick = async () => {
-          const hint = vidCard.querySelector("#wtVidHint");
-          const limitVal = Number(vidCard.querySelector("#wtVidLimInput").value || 50);
-          try {
-            const t = await getAdminToken();
-            const r = await fetch("/api/admin/video-limit", {
-              method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
-              body: JSON.stringify({ limit: limitVal })
-            });
-            const j = await r.json().catch(() => ({}));
-            if (!r.ok || j.error) throw new Error(j.error?.message || "Failed");
-            hint.style.color = "var(--ok, #34d399)";
-            hint.textContent = `Auto-warning limit updated to ${j.data.videoLimit} videos.`;
-            loadVideoStats();
-          } catch (e) { hint.style.color = "var(--bad, #fb7185)"; hint.textContent = e.message; }
-        };
       }
 
       /* ==================== TAB 2: OTHER (Assign Staff Roles, Give Yourself Tok Coins, Send Announcements) ==================== */
@@ -386,7 +340,7 @@
             <button type="button" class="btn tonal sm wt-qcoin" data-amt="1000">+1,000</button>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Custom amount (e.g. 500)" style="flex:1;min-width:160px;width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <input type="number" id="admCoinAmt" min="1" max="1000000000" placeholder="Custom amount (e.g. 500)" style="flex:1;min-width:160px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
             <button type="button" class="btn primary sm" id="admCoinBtn">Give Myself Coins</button>
           </div>
           <div id="admCoinHint" style="font-size:13px"></div>`;
@@ -568,11 +522,10 @@
               return;
             }
             box.innerHTML = list.map(a => `
-              <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--surface);cursor:pointer;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--surface);cursor:pointer">
                 <input type="checkbox" class="wt-adm-chk" value="${a.id}">
                 <b>@${String(a.username || "?").replace(/</g, "&lt;")}</b>
                 <span style="padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.12);font-size:11px">${String(a.role || "admin").replace(/</g, "&lt;")}</span>
-                ${a.role_expires_at ? `<span style="padding:2px 7px;border-radius:999px;background:rgba(168,85,247,.25);font-size:11px">Temp · ends ${new Date(a.role_expires_at).toLocaleString()}</span>` : ""}
                 <span style="color:var(--muted);font-size:12px">${String(a.email || "").replace(/</g, "&lt;")}</span>
               </label>`).join("");
           } catch (e) {
@@ -607,7 +560,6 @@
             hint.style.color = "var(--ok, #34d399)";
             hint.textContent = `Removed and notified ${j.data?.removedCount || 0} staff member(s).`;
             loadRoster();
-            if (typeof window.wtLoadUsers === "function") window.wtLoadUsers();
           } catch (e) {
             hint.style.color = "var(--bad, #fb7185)";
             hint.textContent = e.message;
@@ -628,11 +580,11 @@
           </b>
           <div style="font-size:13px;color:var(--muted)">Type <b>DELETE EVERYONE</b> to confirm. Staff accounts (Owner, Co-Owner, Admins, Moderators) are always preserved.</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <select id="wtWipeMode" style="width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <select id="wtWipeMode" style="background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
               <option value="videos_only">Delete ALL Videos (Keep User Accounts)</option>
               <option value="accounts_and_videos">Delete ALL Non-Staff Accounts & Their Videos</option>
             </select>
-            <input type="text" id="wtWipeConfirm" placeholder='Type "DELETE EVERYONE"' style="flex:1;min-width:170px;width:auto;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
+            <input type="text" id="wtWipeConfirm" placeholder='Type "DELETE EVERYONE"' style="flex:1;min-width:170px;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
             <button type="button" class="btn sm" id="wtWipeBtn" style="background:#be123c;color:#fff">Execute Wipe</button>
           </div>
           <div id="wtWipeHint" style="font-size:13px"></div>`;
