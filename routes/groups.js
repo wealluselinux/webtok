@@ -530,25 +530,5 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   }));
 
 
-  async function cleanupOlderEncryptedMessages() {
-    let dmDeleted = 0, grpDeleted = 0;
-    try {
-      const r1 = await db.execute("DELETE FROM messages WHERE TRIM(body) LIKE 'e2ee:v1:%'");
-      dmDeleted = Number(r1?.rowsAffected || 0);
-    } catch {}
-    try {
-      const r2 = await db.execute("DELETE FROM group_messages WHERE TRIM(body) LIKE 'e2ee:v1:%'");
-      grpDeleted = Number(r2?.rowsAffected || 0);
-    } catch {}
-    return { dmDeleted, grpDeleted };
-  }
-  cleanupOlderEncryptedMessages().catch(() => {});
-
-  app.post("/api/messages/cleanup-e2ee", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    const res = await cleanupOlderEncryptedMessages();
-    return { data: res, error: null };
-  }));
-
   return { touchPresence, notifyNewMessageAndMentions, requireMember };
 };
