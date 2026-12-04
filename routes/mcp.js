@@ -64,7 +64,7 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
     const envUrl = (process.env.RENDER_EXTERNAL_URL || "").replace(/\/+$/, "");
     if (envUrl) return envUrl;
     const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
-    const host = String(req.headers["x-forwarded-host"] || req.headers.host || "webtok.onrender.com").split(",")[0].trim();
+    const host = String(req.headers["x-forwarded-host"] || req.headers.host || "webtok-nqo1.onrender.com").split(",")[0].trim();
     return `${proto}://${host}`;
   };
 
@@ -374,7 +374,20 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
         version: "1.0.0",
         protocol: "2024-11-05",
         endpoint: `${base}/api/mcp`,
-        tools: ["send_announcement", "list_announcements", "get_site_stats", "list_support_tickets", "reply_support_ticket", "update_support_ticket_status"]
+        tools: [
+          "send_announcement",
+          "list_announcements",
+          "get_site_stats",
+          "get_domain",
+          "get_user_info",
+          "list_staff",
+          "list_reports",
+          "list_ban_requests",
+          "get_admin_log",
+          "list_support_tickets",
+          "reply_support_ticket",
+          "update_support_ticket_status"
+        ]
       });
     } catch (e) {
       res.status(500).json({ error: "server_error", error_description: e?.message || "Internal MCP error" });
@@ -473,6 +486,59 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
                 },
                 required: ["ticketId", "status"]
               }
+            },
+            {
+              name: "get_domain",
+              description: "Get the active Web Tok base URL, hostname, MCP endpoint, server uptime, and Node.js version.",
+              inputSchema: { type: "object", properties: {} }
+            },
+            {
+              name: "get_user_info",
+              description: "Look up non-sensitive moderation info for a Web Tok user by username (role, ban status, restrictions, bio, video count).",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  username: { type: "string", description: "The username to look up (with or without leading @)" }
+                },
+                required: ["username"]
+              }
+            },
+            {
+              name: "list_staff",
+              description: "List active Web Tok staff members (owner, co_owner, admin, moderator).",
+              inputSchema: { type: "object", properties: {} }
+            },
+            {
+              name: "list_reports",
+              description: "List AI-triaged user reports (AI score >= 3).",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  status: { type: "string", description: "Filter by status: pending_staff, escalated, resolved, dismissed, or all (default: pending_staff)" },
+                  limit: { type: "number", description: "Max reports to return (default 20, max 50)" }
+                }
+              }
+            },
+            {
+              name: "list_ban_requests",
+              description: "List moderator ban escalation requests.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  status: { type: "string", description: "Filter by status: pending, approved, denied, or all (default: pending)" },
+                  limit: { type: "number", description: "Max requests to return (default 20, max 50)" }
+                }
+              }
+            },
+            {
+              name: "get_admin_log",
+              description: "Get recent entries from the Web Tok admin audit log.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  limit: { type: "number", description: "Max log entries to return (default 25, max 100)" }
+                }
+              }
             }
           ]
         });
@@ -531,7 +597,7 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
           ], "write");
           let emailed = false;
           if (t.contact_email && app.locals.sendMail) {
-            const baseUrl = (process.env.RENDER_EXTERNAL_URL || "https://webtok.onrender.com").replace(/\/+$/, "");
+            const baseUrl = (process.env.RENDER_EXTERNAL_URL || "https://webtok-nqo1.onrender.com").replace(/\/+$/, "");
             const html = app.locals.buildEmailHtml ? app.locals.buildEmailHtml({
               title: "Support Ticket Reply",
               bannerBg: "#d0bcff",
@@ -559,6 +625,103 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
           await db.execute({ sql: "UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?", args: [status, nowIso(), tid] });
           await db.execute({ sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)", args: [auth.uid, "mcp_support_status", `${tid}: ${status}`, nowIso()] }).catch(() => {});
           return reply({ content: [{ type: "text", text: `Ticket ${tid} status updated to "${status}".` }] });
+        }
+        if (name === "get_domain") {
+          let domain = "webtok-nqo1.onrender.com";
+          try { domain = new URL(base).hostname; } catch {}
+          return reply({
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                baseUrl: base,
+                domain,
+                mcpEndpoint: `${base}/api/mcp`,
+                uptimeSeconds: Math.round(process.uptime()),
+                nodeVersion: process.version
+              }, null, 2)
+            }]
+          });
+        }
+        if (name === "get_user_info") {
+          const uname = String(args.username || "").trim().replace(/^@+/, "").toLowerCase();
+          if (!uname) return fail(-32602, "username is required.");
+          const u = (await run(`
+            SELECT u.id, p.username, p.display_name, p.bio, u.role, u.role_since, u.role_expires_at,
+              u.banned, u.ban_reason, u.restrictions, u.created_at,
+              (SELECT COUNT(*) FROM videos v WHERE v.user_id = u.id) AS video_count
+            FROM users u
+            JOIN profiles p ON p.id = u.id
+            WHERE LOWER(p.username) = ? AND u.role != 'system'`, [uname]))[0];
+          if (!u) return fail(-32602, `User not found: @${uname}`);
+          return reply({
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                id: u.id,
+                username: u.username,
+                display_name: u.display_name,
+                bio: u.bio || "",
+                role: u.role,
+                role_since: u.role_since || null,
+                role_expires_at: u.role_expires_at || null,
+                banned: !!u.banned,
+                ban_reason: u.ban_reason || null,
+                restrictions: safeArr(u.restrictions),
+                videoCount: Number(u.video_count || 0),
+                created_at: u.created_at
+              }, null, 2)
+            }]
+          });
+        }
+        if (name === "list_staff") {
+          const staff = await run(`
+            SELECT u.id, p.username, p.display_name, u.role, u.role_since, u.role_expires_at
+            FROM users u
+            LEFT JOIN profiles p ON p.id = u.id
+            WHERE u.role IN ('owner', 'co_owner', 'admin', 'moderator') AND COALESCE(u.banned, 0) = 0
+            ORDER BY CASE u.role WHEN 'owner' THEN 1 WHEN 'co_owner' THEN 2 WHEN 'admin' THEN 3 ELSE 4 END, u.role_since ASC`);
+          return reply({ content: [{ type: "text", text: JSON.stringify(staff, null, 2) }] });
+        }
+        if (name === "list_reports") {
+          const st = ["pending_staff", "escalated", "resolved", "dismissed", "all"].includes(String(args.status || "pending_staff")) ? String(args.status || "pending_staff") : "pending_staff";
+          const lim = Math.min(Math.max(parseInt(args.limit, 10) || 20, 1), 50);
+          const rows = await run(`
+            SELECT r.id, r.reason, r.details, r.ai_score, r.ai_summary, r.status, r.escalated_reason, r.resolution_note, r.created_at, r.updated_at,
+              rp.username AS reporter_username, tp.username AS target_username, ep.username AS escalated_by_username
+            FROM user_reports r
+            LEFT JOIN profiles rp ON rp.id = r.reporter_id
+            LEFT JOIN profiles tp ON tp.id = r.target_id
+            LEFT JOIN profiles ep ON ep.id = r.escalated_by
+            WHERE r.ai_score >= 3 ${st !== "all" ? "AND r.status = ?" : ""}
+            ORDER BY r.ai_score DESC, r.created_at DESC LIMIT ?`,
+            st !== "all" ? [st, lim] : [lim]
+          );
+          return reply({ content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] });
+        }
+        if (name === "list_ban_requests") {
+          const st = ["pending", "approved", "denied", "all"].includes(String(args.status || "pending")) ? String(args.status || "pending") : "pending";
+          const lim = Math.min(Math.max(parseInt(args.limit, 10) || 20, 1), 50);
+          const rows = await run(`
+            SELECT b.id, b.report_id, b.reason, b.status, b.resolution_note, b.created_at, b.updated_at,
+              qp.username AS requester_username, tp.username AS target_username, rp.username AS reviewed_by_username
+            FROM ban_requests b
+            LEFT JOIN profiles qp ON qp.id = b.requested_by
+            LEFT JOIN profiles tp ON tp.id = b.target_id
+            LEFT JOIN profiles rp ON rp.id = b.reviewed_by
+            ${st !== "all" ? "WHERE b.status = ?" : ""}
+            ORDER BY b.created_at DESC LIMIT ?`,
+            st !== "all" ? [st, lim] : [lim]
+          );
+          return reply({ content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] });
+        }
+        if (name === "get_admin_log") {
+          const lim = Math.min(Math.max(parseInt(args.limit, 10) || 25, 1), 100);
+          const rows = await run(`
+            SELECT l.id, l.action, l.detail, l.created_at, p.username AS admin_username
+            FROM admin_log l
+            LEFT JOIN profiles p ON p.id = l.admin_id
+            ORDER BY l.id DESC LIMIT ?`, [lim]);
+          return reply({ content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] });
         }
         return fail(-32601, `Unknown tool: ${name}`);
       }
