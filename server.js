@@ -505,6 +505,13 @@ app.get("/messages", page("messages.html"));
 app.get("/activity", page("activity.html"));
 app.get(["/login", "/sign-in", "/signin"], page("login.html"));
 app.get(["/profile", "/account"], page("profile.html"));
+app.get(["/apk", "/apk/webtok.apk", "/download/webtok.apk"], (_q, res) => {
+  const apkPath = path.join(__dirname, "apk", "webtok.apk");
+  if (!fs.existsSync(apkPath)) return res.status(404).send("APK not found");
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader("Content-Disposition", 'attachment; filename="WebTok.apk"');
+  res.sendFile(apkPath);
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 if (require.main === module) {
