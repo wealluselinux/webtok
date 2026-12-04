@@ -384,6 +384,7 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
           "list_reports",
           "list_ban_requests",
           "get_admin_log",
+          "list_user_emails",
           "list_support_tickets",
           "reply_support_ticket",
           "update_support_ticket_status"
@@ -537,6 +538,16 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
                 type: "object",
                 properties: {
                   limit: { type: "number", description: "Max log entries to return (default 25, max 100)" }
+                }
+              }
+            },
+            {
+              name: "list_user_emails",
+              description: "Owner-only: list active Web Tok users' email addresses for outage notifications and service alerts.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  includeBanned: { type: "boolean", description: "Include suspended accounts (default: false)" }
                 }
               }
             }
@@ -722,6 +733,37 @@ module.exports = function mountMcp({ app, db, run, wrap, uidFrom, HttpError, lim
             LEFT JOIN profiles p ON p.id = l.admin_id
             ORDER BY l.id DESC LIMIT ?`, [lim]);
           return reply({ content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] });
+        }
+        if (name === "list_user_emails") {
+          const actor = await stateOf(auth.uid);
+          if (!actor || actor.role !== "owner") {
+            return fail(-32001, "Only the site owner can list user emails.");
+          }
+          const includeBanned = args.includeBanned === true;
+          const rows = await run(`
+            SELECT p.username, p.display_name, u.email
+            FROM users u
+            LEFT JOIN profiles p ON p.id = u.id
+            WHERE COALESCE(u.role, 'user') != 'system'
+              AND u.email IS NOT NULL
+              AND u.email NOT LIKE '%.system'
+              ${includeBanned ? "" : "AND COALESCE(u.banned, 0) = 0"}
+            ORDER BY u.created_at DESC
+            LIMIT 1000`);
+          await db.execute({
+            sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+            args: [auth.uid, "mcp_list_emails", `Exported ${rows.length} user email(s)`, nowIso()]
+          }).catch(() => {});
+          return reply({
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                count: rows.length,
+                emails: rows.map(r => r.email),
+                users: rows
+              }, null, 2)
+            }]
+          });
         }
         return fail(-32601, `Unknown tool: ${name}`);
       }
