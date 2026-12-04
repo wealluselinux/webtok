@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const { WebSocketServer } = require("ws");
 
 module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, HttpError, nowIso, stateOf, SECRET, NOTIF_ID, AI_ID }) {
   /* ---------- unread messages & clear chat ---------- */
@@ -20,7 +21,10 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     if (rs.rowsAffected > 0) {
       const row = (await run("SELECT MAX(id) AS last_read_id FROM messages WHERE sender_id = ? AND recipient_id = ? AND read_at IS NOT NULL", [from, uid]))[0];
       const lastReadId = Number(row?.last_read_id || 0);
-      pushUserEvent(from, { type: "dm-read", by: uid, lastReadId });
+      const socks = userSockets.get(from);
+      if (socks) {
+        for (const sws of socks) sendWs(sws, { type: "dm-read", by: uid, lastReadId });
+      }
     }
     return { data: true, error: null };
   }));
@@ -52,6 +56,9 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     const row = (await run("SELECT COUNT(*) n FROM users WHERE role != 'system'"))[0];
     const onlineSet = new Set();
     const now = Date.now();
+    for (const [id, socks] of userSockets) {
+      if (socks && socks.size > 0 && id !== NOTIF_ID && id !== AI_ID) onlineSet.add(id);
+    }
     for (const [id, ts] of lastSeenByUid) {
       if ((now - ts) < PRESENCE_TTL_MS && id !== NOTIF_ID && id !== AI_ID) onlineSet.add(id);
     }
@@ -197,17 +204,27 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
 
       const chatUrl = groupId ? "/messages" : `/messages#${encodeURIComponent(senderId)}`;
       for (const tid of targetIds) {
-        pushUserEvent(tid, { type: "new-message", from, preview, groupId, groupName, chatUrl });
+        const socks = userSockets.get(tid);
+        if (socks) {
+          for (const sws of socks) {
+            sendWs(sws, { type: "new-message", from, preview, groupId, groupName, chatUrl });
+          }
+        }
       }
 
       const mentionedNames = [...new Set((String(body || "").match(/@([a-z0-9_.]{3,20})/gi) || []).map(s => s.slice(1).toLowerCase()))];
       for (const uname of mentionedNames.slice(0, 5)) {
         const mu = (await run("SELECT id, username FROM profiles WHERE lower(username) = ?", [uname]))[0];
         if (!mu || mu.id === senderId || mu.id === NOTIF_ID || mu.id === AI_ID) continue;
-        const online = isUserOnline(mu.id);
-        if (online) {
-          pushUserEvent(mu.id, { type: "mention-alert", from, preview, groupId, groupName, chatUrl });
-        } else {
+        const socks = userSockets.get(mu.id);
+        let online = false;
+        if (socks && socks.size > 0) {
+          online = true;
+          for (const sws of socks) {
+            sendWs(sws, { type: "mention-alert", from, preview, groupId, groupName, chatUrl });
+          }
+        }
+        if (!online) {
           const where = groupName ? `in ${groupName}` : "in a message";
           const note = `@${sender.username} mentioned you ${where}: "${preview}"`;
           await db.execute({
@@ -220,28 +237,16 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   }
 
   const rooms = new Map();
-  const userEvents = new Map();
-  const userRoomByUid = new Map();
+  const userSockets = new Map();
   const lastSeenByUid = new Map();
   const PRESENCE_TTL_MS = 90000;
-  function pushUserEvent(uid, obj) {
-    if (!uid || !obj) return;
-    let q = userEvents.get(uid);
-    if (!q) { q = []; userEvents.set(uid, q); }
-    q.push(obj);
-    if (q.length > 100) q.shift();
-  }
-  function drainUserEvents(uid) {
-    const q = userEvents.get(uid);
-    if (!q || !q.length) return [];
-    userEvents.delete(uid);
-    return q;
-  }
   function touchPresence(uid) {
     if (uid && uid !== NOTIF_ID && uid !== AI_ID) lastSeenByUid.set(uid, Date.now());
   }
   function isUserOnline(uid) {
     if (!uid || uid === NOTIF_ID || uid === AI_ID) return false;
+    const socks = userSockets.get(uid);
+    if (socks && socks.size > 0) return true;
     const t = lastSeenByUid.get(uid) || 0;
     return (Date.now() - t) < PRESENCE_TTL_MS;
   }
@@ -253,10 +258,13 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     }
     return r;
   }
+  function sendWs(ws, obj) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  }
   function broadcastRoom(gid, obj, exceptUid = null) {
     const r = rooms.get(gid); if (!r) return;
-    for (const [puid] of r.peers) {
-      if (puid !== exceptUid) pushUserEvent(puid, obj);
+    for (const [puid, p] of r.peers) {
+      if (puid !== exceptUid) sendWs(p.ws, obj);
     }
   }
   function roomSnapshot(gid) {
@@ -270,11 +278,13 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
       if (gid.startsWith("dm:")) {
         const parts = gid.slice(3).split(":");
         const other = parts[0] === exceptUid ? parts[1] : parts[0];
-        pushUserEvent(other, { type: "call-ended", groupId: gid });
+        const socks = userSockets.get(other);
+        if (socks) for (const sws of socks) sendWs(sws, { type: "call-ended", groupId: gid });
       } else {
         const members = await run("SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted' AND user_id != ?", [gid, exceptUid]);
         for (const m of members) {
-          pushUserEvent(m.user_id, { type: "call-ended", groupId: gid });
+          const socks = userSockets.get(m.user_id);
+          if (socks) for (const sws of socks) sendWs(sws, { type: "call-ended", groupId: gid });
         }
       }
     } catch {}
@@ -282,9 +292,9 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   function removeUserFromRoom(gid, uid, extraMsg = null) {
     const r = rooms.get(gid);
     if (!r) return;
-    if (r.peers.has(uid) && extraMsg) pushUserEvent(uid, extraMsg);
+    const p = r.peers.get(uid);
+    if (p && extraMsg) sendWs(p.ws, extraMsg);
     r.peers.delete(uid);
-    if (userRoomByUid.get(uid) === gid) userRoomByUid.delete(uid);
     broadcastRoom(gid, { type: "call-state", ...roomSnapshot(gid) });
     if (!r.peers.size) {
       rooms.delete(gid);
@@ -292,55 +302,77 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
     }
   }
 
-  app.get("/api/ws/poll", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    touchPresence(uid);
-    return { data: { events: drainUserEvents(uid) }, error: null };
-  }));
+  if (server) {
+    const wss = new WebSocketServer({ server, path: "/ws" });
+    wss.on("connection", async (ws, req) => {
+      let uid = null, currentGroup = null;
+      try {
+        const u = new URL(req.url, "http://localhost");
+        const tok = jwt.verify(u.searchParams.get("token") || "", SECRET);
+        if (!tok || tok.t !== "a") { ws.close(); return; }
+        const st = await stateOf(tok.sub);
+        if (!st || st.banned || tok.iat < Math.floor(st.after / 1000)) { ws.close(); return; }
+        uid = tok.sub;
+      } catch { ws.close(); return; }
 
-  app.post("/api/ws/send", wrap(async req => {
-    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
-    touchPresence(uid);
-    const msg = req.body || {};
-    const type = msg.type;
-    const prof = (await run("SELECT id, username, display_name, avatar_url FROM profiles WHERE id = ?", [uid]))[0] || { id: uid, username: "user", display_name: "User", avatar_url: null };
-    let currentGroup = userRoomByUid.get(uid) || null;
+      if (!userSockets.has(uid)) userSockets.set(uid, new Set());
+      userSockets.get(uid).add(ws);
+      touchPresence(uid);
 
-    if (type === "join-call") {
-      const gid = String(msg.groupId || "");
-      await requireCallRoomAccess(gid, uid);
-      if (currentGroup && currentGroup !== gid) {
-        removeUserFromRoom(currentGroup, uid);
-      }
-      userRoomByUid.set(uid, gid);
-      const r = getRoom(gid);
-      if (r.peers.has(uid)) r.peers.delete(uid);
-      const existing = [...r.peers.keys()].filter(k => k !== uid);
-      r.peers.set(uid, { uid, username: prof.username, display_name: prof.display_name, avatar_url: prof.avatar_url, muted: false });
-      pushUserEvent(uid, { type: "joined", groupId: gid, existingPeers: existing, ...roomSnapshot(gid), strokes: r.strokes });
-      broadcastRoom(gid, { type: "call-state", ...roomSnapshot(gid) });
-      if (existing.length === 0) {
-        const caller = { id: uid, username: prof.username, display_name: prof.display_name, avatar_url: prof.avatar_url };
-        if (gid.startsWith("dm:")) {
-          const parts = gid.slice(3).split(":");
-          const other = parts[0] === uid ? parts[1] : parts[0];
-          pushUserEvent(other, { type: "dm-call-ring", groupId: gid, from: caller });
-        } else {
-          const grp = (await run("SELECT name FROM group_chats WHERE id = ?", [gid]))[0];
-          const members = await run("SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted' AND user_id != ?", [gid, uid]);
-          for (const m of members) {
-            pushUserEvent(m.user_id, { type: "group-call-ring", groupId: gid, groupName: grp?.name || "Group", from: caller });
+      const profPromise = run("SELECT id, username, display_name, avatar_url FROM profiles WHERE id = ?", [uid])
+        .then(rows => rows[0] || { id: uid, username: "user", display_name: "User", avatar_url: null })
+        .catch(() => ({ id: uid, username: "user", display_name: "User", avatar_url: null }));
+      let msgChain = Promise.resolve();
+
+      ws.on("message", raw => {
+        msgChain = msgChain.then(async () => {
+          const prof = await profPromise;
+        touchPresence(uid);
+        let msg; try { msg = JSON.parse(String(raw)); } catch { return; }
+        const type = msg.type;
+        if (type === "join-call") {
+          const gid = String(msg.groupId || "");
+          try { await requireCallRoomAccess(gid, uid); } catch (e) { sendWs(ws, { type: "error", message: e.message || "Access denied" }); return; }
+          if (currentGroup && currentGroup !== gid) {
+            removeUserFromRoom(currentGroup, uid);
           }
+          currentGroup = gid;
+          const r = getRoom(gid);
+          // Replace any stale socket for same user
+          if (r.peers.has(uid)) r.peers.delete(uid);
+          const existing = [...r.peers.keys()].filter(k => k !== uid);
+          r.peers.set(uid, { ws, uid, username: prof.username, display_name: prof.display_name, avatar_url: prof.avatar_url, muted: false });
+          sendWs(ws, { type: "joined", groupId: gid, existingPeers: existing, ...roomSnapshot(gid), strokes: r.strokes });
+          broadcastRoom(gid, { type: "call-state", ...roomSnapshot(gid) });
+          // Ring the other DM friend or all online group members when starting a call
+          if (existing.length === 0) {
+            const caller = { id: uid, username: prof.username, display_name: prof.display_name, avatar_url: prof.avatar_url };
+            if (gid.startsWith("dm:")) {
+              const parts = gid.slice(3).split(":");
+              const other = parts[0] === uid ? parts[1] : parts[0];
+              const socks = userSockets.get(other);
+              if (socks) {
+                for (const sws of socks) sendWs(sws, { type: "dm-call-ring", groupId: gid, from: caller });
+              }
+            } else {
+              const grp = (await run("SELECT name FROM group_chats WHERE id = ?", [gid]))[0];
+              const members = await run("SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted' AND user_id != ?", [gid, uid]);
+              for (const m of members) {
+                const socks = userSockets.get(m.user_id);
+                if (socks) {
+                  for (const sws of socks) sendWs(sws, { type: "group-call-ring", groupId: gid, groupName: grp?.name || "Group", from: caller });
+                }
+              }
+            }
+          }
+          return;
         }
-      }
-      return { data: { events: drainUserEvents(uid) }, error: null };
-    }
+        if (!currentGroup) return;
+        const r = rooms.get(currentGroup); if (!r || !r.peers.has(uid)) return;
 
-    if (currentGroup) {
-      const r = rooms.get(currentGroup);
-      if (r && r.peers.has(uid)) {
         if (type === "leave-call") {
           removeUserFromRoom(currentGroup, uid);
+          currentGroup = null;
         } else if (type === "mute") {
           const p = r.peers.get(uid); if (p) p.muted = !!msg.muted;
           broadcastRoom(currentGroup, { type: "call-state", ...roomSnapshot(currentGroup) });
@@ -352,8 +384,8 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
           }
           broadcastRoom(currentGroup, { type: "call-state", ...roomSnapshot(currentGroup) });
         } else if (type === "rtc-offer" || type === "rtc-answer" || type === "rtc-ice") {
-          const targetId = String(msg.to || "");
-          if (r.peers.has(targetId)) pushUserEvent(targetId, { ...msg, from: uid });
+          const target = r.peers.get(String(msg.to || ""));
+          if (target) sendWs(target.ws, { ...msg, from: uid });
         } else if (type === "set-activity") {
           r.activity = ["none", "watch", "whiteboard"].includes(msg.activity) ? msg.activity : "none";
           broadcastRoom(currentGroup, { type: "activity", activity: r.activity, by: prof.username });
@@ -373,10 +405,24 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
           r.strokes = [];
           broadcastRoom(currentGroup, { type: "wb-clear" });
         }
-      }
-    }
-    return { data: { events: drainUserEvents(uid) }, error: null };
-  }));
+        }).catch(() => {});
+      });
+
+      ws.on("close", () => {
+        const socks = userSockets.get(uid);
+        if (socks) {
+          socks.delete(ws);
+          if (!socks.size) userSockets.delete(uid);
+        }
+        if (currentGroup) {
+          const r = rooms.get(currentGroup);
+          if (r && r.peers.get(uid)?.ws === ws) {
+            removeUserFromRoom(currentGroup, uid);
+          }
+        }
+      });
+    });
+  }
 
   app.get("/api/groups/:id/call", wrap(async req => {
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");

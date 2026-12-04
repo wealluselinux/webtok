@@ -344,34 +344,38 @@
     };
 
     if (window.self === window.top && !/^\/messages\b/.test(location.pathname)) {
-      let bgPollTimer = null;
-      async function pollBgEvents() {
-        if (document.hidden) return;
+      let bgWs = null, bgTimer = null;
+      async function connectBgWs() {
+        if (bgWs && (bgWs.readyState === 0 || bgWs.readyState === 1)) return;
         const t = await token();
         if (!t) return;
         try {
-          const r = await fetch("/api/ws/poll", { headers: { Authorization: "Bearer " + t } });
-          if (!r.ok) return;
-          const j = await r.json().catch(() => ({}));
-          const evs = j?.data?.events || [];
-          for (const m of evs) {
-            if (m.type === "dm-call-ring" || m.type === "group-call-ring") {
-              window.wtShowIncomingCall(m);
-            } else if (m.type === "call-ended") {
-              window.wtHideIncomingCall(m.groupId);
-            } else if (m.type === "new-message" || m.type === "mention-alert") {
-              if (typeof window.wtSetUnreadDot === "function") window.wtSetUnreadDot(true);
-              if (typeof window.wtShowMsgToast === "function") window.wtShowMsgToast(m);
-            }
-          }
+          const proto = location.protocol === "https:" ? "wss:" : "ws:";
+          bgWs = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(t)}`);
+          bgWs.onmessage = e => {
+            try {
+              const m = JSON.parse(e.data);
+              if (m.type === "dm-call-ring" || m.type === "group-call-ring") {
+                window.wtShowIncomingCall(m);
+              } else if (m.type === "call-ended") {
+                window.wtHideIncomingCall(m.groupId);
+              } else if (m.type === "new-message" || m.type === "mention-alert") {
+                if (typeof window.wtSetUnreadDot === "function") window.wtSetUnreadDot(true);
+                if (typeof window.wtShowMsgToast === "function") window.wtShowMsgToast(m);
+              }
+            } catch {}
+          };
+          bgWs.onclose = () => {
+            bgWs = null;
+            clearTimeout(bgTimer);
+            bgTimer = setTimeout(connectBgWs, 5000);
+          };
         } catch {}
       }
-      setTimeout(() => {
-        pollBgEvents();
-        if (!bgPollTimer) bgPollTimer = setInterval(pollBgEvents, 4000);
-      }, 800);
+      setTimeout(connectBgWs, 800);
       listeners.push(ev => {
-        if (ev === "SIGNED_IN" || ev === "TOKEN_REFRESHED") pollBgEvents();
+        if (ev === "SIGNED_IN" || ev === "TOKEN_REFRESHED") connectBgWs();
+        else if (ev === "SIGNED_OUT" && bgWs) { try { bgWs.close(); } catch {} bgWs = null; }
       });
     }
   })();
