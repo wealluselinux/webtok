@@ -2,13 +2,18 @@ const crypto = require("crypto");
 
 module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, removeFromR2, R2_PUBLIC_URL }) {
   /* ---------- 24-hour Stories ---------- */
-  app.get("/api/stories", wrap(async () => {
+  app.get("/api/stories", wrap(async req => {
     const now = nowIso();
+    const uid = uidFrom(req);
+    const blockSql = uid
+      ? ` AND s.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`
+      : "";
+    const args = uid ? [now, uid, uid] : [now];
     const rows = await run(`
       SELECT s.id, s.user_id, s.media_url, s.media_type, s.caption, s.created_at, s.expires_at,
         p.username, p.display_name, p.avatar_url
       FROM stories s LEFT JOIN profiles p ON p.id = s.user_id
-      WHERE s.expires_at > ? ORDER BY s.created_at DESC LIMIT 100`, [now]);
+      WHERE s.expires_at > ?${blockSql} ORDER BY s.created_at DESC LIMIT 100`, args);
     return { data: rows, error: null };
   }));
   app.post("/api/stories", wrap(async req => {

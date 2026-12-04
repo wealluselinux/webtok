@@ -1,6 +1,7 @@
 /* Profile page: followers / following pop-up */
 /* ---------- Followers / Following Modal ---------- */
 async function openFollowModal(mode) {
+  if (!targetId) return;
   $("fl-title").textContent = mode === "followers" ? "Followers" : "Following";
   $("fl-list").innerHTML = '<div style="color:var(--muted);padding:12px">Loading…</div>';
   $("followListDlg").showModal();

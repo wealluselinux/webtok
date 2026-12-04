@@ -43,10 +43,29 @@ async function resolveTargetAndLoad() {
   }
 
   if (!row && (qUser || qId)) {
+    targetId = null;
+    profile = null;
+    isMe = false;
+    acctData = { posted: [], liked: [], comments: [] };
+    activeProfileTheme = null;
+    applyTheme();
+    const pfp = $("p-pfp");
+    pfp.style.backgroundImage = "";
+    pfp.innerHTML = '<span class="ms" style="font-size:48px">person</span>';
     $("p-display").textContent = "User not found";
-    $("p-user").textContent = qUser ? "@" + qUser : "";
+    $("p-user").textContent = "";
+    $("p-bio").textContent = "";
+    const rb = document.getElementById("p-role-badge");
+    if (rb) rb.remove();
+    $("st-following").textContent = "0";
+    $("st-followers").textContent = "0";
+    $("st-likes").textContent = "0";
+    $("st-comments").textContent = "0";
+    $("openUpload").classList.add("hidden");
     $("p-actions-me").classList.add("hidden");
-    $("acct-content").innerHTML = '<div class="empty-box">This profile doesn\'t exist.</div>';
+    $("p-actions-other").classList.add("hidden");
+    document.querySelector('.tab[data-tab="liked"]')?.classList.add("hidden");
+    $("acct-content").innerHTML = '<div class="empty-box">No videos</div>';
     return;
   }
 
@@ -138,18 +157,35 @@ function paintBlockBtn() {
   if (msgBtn) msgBtn.classList.toggle("hidden", isBlockedByMe);
 }
 
+function confirmBlockDialog(username) {
+  const dlg = $("blockConfirmDlg");
+  if (!dlg) return Promise.resolve(true);
+  $("blk-title").textContent = `Block @${username}?`;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = val => {
+      if (settled) return;
+      settled = true;
+      dlg.removeEventListener("close", onClose);
+      $("blk-confirm").onclick = null;
+      resolve(val);
+    };
+    const onClose = () => finish(false);
+    dlg.addEventListener("close", onClose);
+    $("blk-confirm").onclick = () => {
+      finish(true);
+      dlg.close();
+    };
+    dlg.showModal();
+  });
+}
+
 if ($("btn-block-user")) {
   $("btn-block-user").onclick = async () => {
     if (!user) return location.href = "/login";
     const next = !isBlockedByMe;
-    if (next && typeof wtConfirm === "function") {
-      const ok = await wtConfirm({
-        title: `Block @${profile.username}?`,
-        message: "They won't be able to follow or message you, and any mutual follow will be removed.",
-        icon: "block",
-        confirmText: "Block",
-        danger: true
-      });
+    if (next) {
+      const ok = await confirmBlockDialog(profile.username);
       if (!ok) return;
     }
     try {
@@ -165,6 +201,7 @@ if ($("btn-block-user")) {
       }
       paintBlockBtn();
       await loadAccountData();
+      if (window.loadProfileStories) await window.loadProfileStories();
     } catch (e) {
       if (typeof wtAlert === "function") await wtAlert({ title: "Block failed", message: e.message });
     }
@@ -321,7 +358,7 @@ function renderAccountTab() {
   }
   const vids = acctTab === "liked" ? acctData.liked : acctData.posted;
   if (!vids.length) {
-    box.innerHTML = `<div class="empty-box">${acctTab === "liked" ? "No liked videos yet." : "No posted videos yet."}</div>`;
+    box.innerHTML = `<div class="empty-box">${acctTab === "liked" ? "No liked videos yet." : "No videos"}</div>`;
     return;
   }
   const grid = document.createElement("div");

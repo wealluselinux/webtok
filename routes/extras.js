@@ -476,6 +476,10 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   /* ---------- public profile role badge (no sensitive fields) ---------- */
   app.get("/api/profiles/:id/badge", wrap(async req => {
     const id = String(req.params.id || "");
+    const viewerId = uidFrom(req);
+    if (viewerId && (await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [id, viewerId])).length) {
+      return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
+    }
     let u = (await run("SELECT role, role_since, role_expires_at, created_at FROM users WHERE id = ?", [id]))[0];
     if (u) u = await expireUserRoleIfDue(id, u);
     if (!u || !["owner", "co_owner", "admin", "moderator"].includes(u.role)) return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
@@ -854,11 +858,8 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const targetId = String(req.params.id || "").trim();
     if (!targetId) throw new HttpError(400, "Missing user");
-    const [a, b] = await Promise.all([
-      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, targetId]),
-      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [targetId, uid])
-    ]);
-    return { data: { blocked: a.length > 0, blockedBy: b.length > 0 }, error: null };
+    const a = await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, targetId]);
+    return { data: { blocked: a.length > 0 }, error: null };
   }));
 
   app.post("/api/users/:id/block", wrap(async req => {

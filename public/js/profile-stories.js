@@ -108,7 +108,9 @@
     if (!sBar) return;
 
     try {
-      const r = await fetch("/api/stories");
+      const { data: sessData } = await sb.auth.getSession();
+      const tok = sessData?.session?.access_token;
+      const r = await fetch("/api/stories", tok ? { headers: { Authorization: "Bearer " + tok } } : {});
       const j = await r.json();
       const rows = (j.data || []).filter(s => s.user_id === targetId);
 

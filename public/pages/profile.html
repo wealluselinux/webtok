@@ -111,6 +111,41 @@
   </div>
 </dialog>
 
+<!-- Block Confirmation Modal -->
+<dialog id="blockConfirmDlg">
+  <div class="dlg-head">
+    <h2 id="blk-title">Block user?</h2>
+    <button type="button" class="btn icon" onclick="document.getElementById('blockConfirmDlg').close()">✕</button>
+  </div>
+  <p style="font-size:13px;color:var(--muted);margin-bottom:12px">If you block this user, here is everything that will happen:</p>
+  <div class="blk-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:16px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px;line-height:1.4">
+      <span class="ms" style="font-size:18px;color:var(--primary);flex-shrink:0">videocam_off</span>
+      <span>You won't be able to see their videos anywhere on Web Tok.</span>
+    </div>
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:16px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px;line-height:1.4">
+      <span class="ms" style="font-size:18px;color:var(--primary);flex-shrink:0">visibility_off</span>
+      <span>They won't be able to see your videos anywhere on Web Tok.</span>
+    </div>
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:16px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px;line-height:1.4">
+      <span class="ms" style="font-size:18px;color:var(--primary);flex-shrink:0">person_off</span>
+      <span>If they visit your profile, it will show <b>User not found</b> with a default profile picture, no bio, and <b>No videos</b>.</span>
+    </div>
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:16px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px;line-height:1.4">
+      <span class="ms" style="font-size:18px;color:var(--primary);flex-shrink:0">notifications_off</span>
+      <span>They won't be notified or told that you blocked them.</span>
+    </div>
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:16px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px;line-height:1.4">
+      <span class="ms" style="font-size:18px;color:var(--primary);flex-shrink:0">person_remove</span>
+      <span>Any mutual follow will be removed, and neither of you can follow or message each other. You can unblock them anytime from their profile.</span>
+    </div>
+  </div>
+  <div class="row" style="justify-content:flex-end;gap:8px">
+    <button type="button" class="btn sm" onclick="document.getElementById('blockConfirmDlg').close()">Cancel</button>
+    <button type="button" class="btn danger sm" id="blk-confirm">Block</button>
+  </div>
+</dialog>
+
 <!-- Full-Screen Batch Upload Videos Modal -->
 <dialog id="uploadDlg">
   <div class="up-top">
