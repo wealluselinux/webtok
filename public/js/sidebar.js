@@ -39,6 +39,8 @@ body.wt-leaving #feed,body.wt-leaving #app,body.wt-leaving #landing,body.wt-leav
 #sb .menu.open{display:block;animation:wtMenuPop .18s cubic-bezier(.2,.9,.3,1.1)}
 body.has-sb #feed,body.has-sb #landing{left:var(--sbw);bottom:var(--sbh)}
 body.has-sb #bar{display:none!important}
+#wt-mob-topbar,#sb-mob-menu-btn,#sb-mob-backdrop,#sb-mob-drawer{display:none}
+#sb-mob-drawer .hidden{display:none!important}
 @media(max-width:800px){:root{--sbw:0px;--sbh:62px}
  #sb{top:auto;width:100%;height:var(--sbh);flex-direction:row;justify-content:space-around;align-items:center;padding:0 6px;border-right:0;border-top:1px solid var(--surface);overflow:visible}
  #sb .brand,#sb .srch-wrap,#sb .lbl{display:none}#sb .it{width:auto;padding:12px}#sb .it:hover{transform:none}#sb .menu{bottom:70px;left:auto;right:8px;width:220px}}
@@ -63,6 +65,7 @@ nav.innerHTML=`<a class="brand" href="/"><img src="/images/logo.png" alt=""><spa
   <div class="srch-res hidden" id="sbq-res"></div>
 </div>`+
 items.map(([id,ic,l,h])=>h?`<a class="it" data-id="${id}" href="${h}"><span class="ms">${ic}</span><span class="lbl">${l}</span>${id==="messages"?'<span class="msg-dot hidden" id="sb-msg-dot"></span>':""}</a>`:`<button class="it" data-id="${id}"><span class="ms">${ic}</span><span class="lbl">${l}</span></button>`).join("")+
+`<button class="it" id="sb-mob-menu-btn" aria-label="Menu"><span class="ms">menu</span><span class="lbl">Menu</span></button>`+
 `<button class="it" id="sbmore"><span class="ms">more_horiz</span><span class="lbl">More</span></button>
 <div class="menu" id="sbmenu">
   <a class="it" href="/webify"><span class="ms">music_note</span>Webify</a>
@@ -74,6 +77,69 @@ items.map(([id,ic,l,h])=>h?`<a class="it" data-id="${id}" href="${h}"><span clas
   <button class="it" id="sbout"><span class="ms">logout</span>Sign out</button>
 </div>`;
 document.body.appendChild(nav);document.body.classList.add("has-sb");
+
+const mobTop=document.createElement("a");
+mobTop.id="wt-mob-topbar";
+mobTop.href="/";
+mobTop.innerHTML=`<img src="/images/logo.png" alt=""><span class="wt-mob-title">Web Tok</span><span class="wt-mob-sub">WebTok Mobile</span>`;
+document.body.appendChild(mobTop);
+
+const mobBackdrop=document.createElement("div");
+mobBackdrop.id="sb-mob-backdrop";
+document.body.appendChild(mobBackdrop);
+
+const mobDrawer=document.createElement("aside");
+mobDrawer.id="sb-mob-drawer";
+mobDrawer.setAttribute("aria-label","Mobile navigation menu");
+mobDrawer.innerHTML=`
+  <div class="sb-mob-head">
+    <div class="sb-mob-brand">
+      <img src="/images/logo.png" alt="" width="24" height="24" style="border-radius:7px">
+      <span>Web Tok</span>
+      <span class="wt-mob-badge">WebTok Mobile</span>
+    </div>
+    <button type="button" class="sb-mob-close" id="sb-mob-close" aria-label="Close menu"><span class="ms">close</span></button>
+  </div>
+  <form class="sb-mob-srch" id="sb-mob-q"><span class="ms" style="font-size:20px;color:var(--muted)">search</span><input placeholder="Search users or videos" aria-label="Search"></form>
+  <div class="sb-mob-sres hidden" id="sb-mob-sres"></div>
+  <div class="sb-mob-sec">Feeds</div>
+  <a class="mob-it" href="/scroll#fyp"><span class="ms">auto_awesome</span>For You</a>
+  <a class="mob-it" href="/scroll"><span class="ms">explore</span>Explore</a>
+  <a class="mob-it" href="/scroll#following"><span class="ms">person_check</span>Following</a>
+  <a class="mob-it" href="/scroll#friends"><span class="ms">group</span>Friends</a>
+  <div class="sb-mob-sec">Apps</div>
+  <a class="mob-it" href="/games"><span class="ms">sports_esports</span>Games</a>
+  <a class="mob-it" href="/activity"><span class="ms">notifications</span>Activity</a>
+  <a class="mob-it" href="/messages"><span class="ms">chat_bubble</span>Messages</a>
+  <button type="button" class="mob-it" id="mob-chat-room"><span class="ms">public</span>Chat Room</button>
+  <button type="button" class="mob-it" id="mob-quests"><span class="ms" style="color:#fbbf24">local_fire_department</span>Streaks &amp; Quests</button>
+  <a class="mob-it" href="/shop"><span class="ms">storefront</span>Tok Shop</a>
+  <a class="mob-it" href="/sounds"><span class="ms">music_note</span>Sounds</a>
+  <a class="mob-it" href="/webify"><span class="ms">library_music</span>Webify</a>
+  <a class="mob-it" href="/developer"><span class="ms">code</span>Developer Studio</a>
+  <div class="sb-mob-sec">Account</div>
+  <a class="mob-it" href="/profile"><span class="ms">account_circle</span>Profile &amp; Upload</a>
+  <a class="mob-it" href="/upload"><span class="ms">add_box</span>Upload Videos</a>
+  <a class="mob-it" href="/profile"><span class="ms">palette</span>Theme &amp; settings</a>
+  <a class="mob-it hidden" id="sbadmin-mob" href="/admin"><span class="ms">admin_panel_settings</span>Admin panel</a>
+  <a class="mob-it" href="/privacy"><span class="ms">privacy_tip</span>Privacy Policy</a>
+  <a class="mob-it" href="/terms"><span class="ms">description</span>Terms of Service</a>
+  <button type="button" class="mob-it" id="sbout-mob"><span class="ms">logout</span>Sign out</button>
+`;
+document.body.appendChild(mobDrawer);
+
+function closeMobDrawer(){mobBackdrop.classList.remove("open");mobDrawer.classList.remove("open");}
+function openMobDrawer(){
+  if(document.getElementById("sbadmin-mob")?.classList.contains("hidden")) checkStaffAndUnread();
+  mobBackdrop.classList.add("open");mobDrawer.classList.add("open");
+}
+nav.querySelector("#sb-mob-menu-btn").onclick=e=>{e.stopPropagation();if(mobDrawer.classList.contains("open"))closeMobDrawer();else openMobDrawer();};
+mobBackdrop.onclick=closeMobDrawer;
+mobDrawer.querySelector("#sb-mob-close").onclick=closeMobDrawer;
+mobDrawer.querySelector("#mob-chat-room").onclick=()=>{closeMobDrawer();if(typeof window.wtOpenGlobalChat==="function")window.wtOpenGlobalChat();else location.href="/messages";};
+mobDrawer.querySelector("#mob-quests").onclick=()=>{closeMobDrawer();if(typeof window.wtOpenQuests==="function")window.wtOpenQuests();else location.href="/scroll#fyp";};
+mobDrawer.querySelector("#sbout-mob").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/";};
+mobDrawer.addEventListener("click",e=>{if(e.target.closest("a[href]"))closeMobDrawer();});
 
 function mark(){const h=location.hash;let id=(page==="home"||page==="scroll")?(h==="#fyp"?"fyp":h==="#following"?"following":h==="#friends"?"friends":"explore"):page;
  nav.querySelectorAll(".it[data-id]").forEach(e=>e.classList.toggle("act",e.dataset.id===id))}
@@ -124,7 +190,10 @@ async function checkStaffAndUnread(){
       const j=await r.json().catch(()=>({}));
       role=j?.data?.role||j?.role;
     }
-    if(["moderator","admin","co_owner","owner"].includes(role)) nav.querySelector("#sbadmin")?.classList.remove("hidden");
+    if(["moderator","admin","co_owner","owner"].includes(role)){
+      nav.querySelector("#sbadmin")?.classList.remove("hidden");
+      document.getElementById("sbadmin-mob")?.classList.remove("hidden");
+    }
     if(tok){
       const ur=await fetch("/api/messages/unread",{headers:{Authorization:"Bearer "+tok}});
       const uj=await ur.json().catch(()=>({}));
@@ -180,6 +249,46 @@ document.addEventListener("click",e=>{
   if(!nav.querySelector("#sbmenu").contains(e.target)&&e.target!==nav.querySelector("#sbmore")&&!nav.querySelector("#sbmore").contains(e.target)) nav.querySelector("#sbmenu").classList.remove("open");
 });
 nav.querySelector("#sbq").onsubmit=e=>{e.preventDefault();const q=sInput.value.trim();sRes.classList.add("hidden");if(q)location.href="/scroll#search="+encodeURIComponent(q)};
+
+const mobIn=mobDrawer.querySelector("#sb-mob-q input"), mobRes=mobDrawer.querySelector("#sb-mob-sres");
+let _mTimer=null, _mSeq=0;
+mobIn.addEventListener("input",()=>{
+  clearTimeout(_mTimer);
+  const q=mobIn.value.trim();
+  if(!q){mobRes.classList.add("hidden");mobRes.innerHTML="";return;}
+  const my=++_mSeq;
+  _mTimer=setTimeout(async()=>{
+    const client=getSb();
+    let users=[];
+    if(client){
+      try{
+        const clean=q.replace(/[%_]/g,"");
+        const {data}=await client.from("profiles").select("id,username,display_name,avatar_url").or(`username.ilike.%${clean}%,display_name.ilike.%${clean}%`).limit(6);
+        users=data||[];
+      }catch{}
+    }
+    if(my!==_mSeq) return;
+    mobRes.innerHTML="";
+    users.forEach(u=>{
+      const a=document.createElement("a");
+      a.className="srch-it";
+      a.href="/profile?u="+encodeURIComponent(u.username);
+      const init=esc((u.display_name||u.username||"U")[0].toUpperCase());
+      const av=u.avatar_url?`style="background-image:url(${esc(u.avatar_url)})"`:"";
+      a.innerHTML=`<span class="srch-av" ${av}>${u.avatar_url?"":init}</span><span class="srch-meta"><b>${esc(u.display_name||u.username)}</b><small>@${esc(u.username)}</small></span>`;
+      a.onclick=()=>closeMobDrawer();
+      mobRes.appendChild(a);
+    });
+    const vidBtn=document.createElement("button");
+    vidBtn.type="button";
+    vidBtn.className="srch-it";
+    vidBtn.innerHTML=`<span class="ms" style="font-size:20px;color:var(--primary)">search</span><span class="srch-meta"><b>Search videos for “${esc(q)}”</b></span>`;
+    vidBtn.onclick=()=>{closeMobDrawer();location.href="/scroll#search="+encodeURIComponent(q);};
+    mobRes.appendChild(vidBtn);
+    mobRes.classList.remove("hidden");
+  },250);
+});
+mobDrawer.querySelector("#sb-mob-q").onsubmit=e=>{e.preventDefault();const q=mobIn.value.trim();if(q){closeMobDrawer();location.href="/scroll#search="+encodeURIComponent(q);}};
 
 nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();if(nav.querySelector("#sbadmin")?.classList.contains("hidden"))checkStaffAndUnread();nav.querySelector("#sbmenu").classList.toggle("open");};
 nav.querySelector("#sbout").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/"};

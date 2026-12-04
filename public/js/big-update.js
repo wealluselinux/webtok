@@ -396,6 +396,8 @@
       dlg.innerHTML = `<div style="padding:24px"><p>${esc(err.message)}</p><button type="button" class="btn primary sm" onclick="location.href='/login'">Sign in</button></div>`;
     }
   }
+  window.wtOpenGlobalChat = openGlobalChat;
+  window.wtOpenQuests = openQuestsModal;
 
   /* ---------- 3. Sidebar Streak/Quests & Chat Room + /messages Entry ---------- */
   function injectMessagesRoom() {
@@ -539,6 +541,7 @@
         const cur = currentSlideVideo();
         const p = await api("/api/watch-party/create", { method: "POST", body: JSON.stringify({ videoId: cur.videoId, videoUrl: cur.src, videoTitle: cur.title }) });
         partyCode = p.code; isHost = true;
+        bar.classList.add("wp-active");
         document.getElementById("wpStatusTxt").textContent = `Hosting: ${partyCode}`;
         startPartySync();
       } catch (e) { alert(e.message); }
@@ -547,10 +550,12 @@
       const c = prompt("Enter 6-letter Watch Party code:");
       if (!c) return;
       partyCode = c.trim().toUpperCase(); isHost = false;
+      bar.classList.add("wp-active");
       document.getElementById("wpStatusTxt").textContent = `Joined: ${partyCode}`;
       startPartySync();
     };
     if (partyCode) {
+      bar.classList.add("wp-active");
       document.getElementById("wpStatusTxt").textContent = `Joined: ${partyCode}`;
       startPartySync();
     }

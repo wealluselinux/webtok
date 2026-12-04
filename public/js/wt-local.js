@@ -9,6 +9,22 @@
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } }
   function save(s) { session = s; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch {} }
   function emit(ev) { listeners.forEach(cb => { try { cb(ev, session); } catch (e) { console.error(e); } }); }
+  if (typeof document !== "undefined") {
+    const ua = navigator.userAgent || "";
+    const isAndroid = /Android/i.test(ua);
+    const isAndroidMobile = (isAndroid && (/\bChrome\/\d+/i.test(ua) || /\bwv\b/i.test(ua) || /WebTokAndroid/i.test(ua)))
+      || /[?&]mobile=1\b/.test(location.search);
+    window.WT_IS_ANDROID_MOBILE = isAndroidMobile;
+    if (isAndroidMobile) {
+      document.documentElement.classList.add("wt-android-mobile");
+      if (!document.querySelector('link[href*="/css/android-mobile.css"]')) {
+        const lk = document.createElement("link");
+        lk.rel = "stylesheet";
+        lk.href = "/css/android-mobile.css";
+        (document.head || document.documentElement).appendChild(lk);
+      }
+    }
+  }
   if (typeof document !== "undefined" && !document.querySelector('script[src*="/js/bot-guard.js"]')) {
     const s = document.createElement("script");
     s.src = "/js/bot-guard.js";

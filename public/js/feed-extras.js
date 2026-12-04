@@ -24,8 +24,8 @@
 
   const tools = document.createElement("div");
   tools.id = "wt-top-tools";
-  tools.innerHTML = `<button type="button" class="wt-pill" id="wtSearchBtn"><span class="ms" style="font-size:18px">search</span>Users</button>
-    <a class="wt-pill" href="/sounds"><span class="ms" style="font-size:18px">music_note</span>Sounds</a>`;
+  tools.innerHTML = `<button type="button" class="wt-pill" id="wtSearchBtn"><span class="ms" style="font-size:18px">search</span><span class="wt-pill-txt">Users</span></button>
+    <a class="wt-pill" id="wtSoundsBtn" href="/sounds"><span class="ms" style="font-size:18px">music_note</span><span class="wt-pill-txt">Sounds</span></a>`;
   document.body.appendChild(tools);
 
   const sDlg = document.createElement("dialog");
