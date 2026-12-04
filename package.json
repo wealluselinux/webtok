@@ -1,7 +1,7 @@
 {
   "name": "webtok",
   "version": "1.0.0",
-  "private": true,
+  "description": "Material You TikTok-style short video social app",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -15,7 +15,6 @@
     "@libsql/client": "^0.14.0",
     "bcryptjs": "^2.4.3",
     "express": "^4.22.3",
-    "jsonwebtoken": "^9.0.2",
-    "ws": "^8.18.0"
+    "jsonwebtoken": "^9.0.2"
   }
 }

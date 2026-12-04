@@ -15,7 +15,6 @@ const fs = require("fs");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-const { WebSocketServer } = require("ws");
 
 const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
 const AI_ID = "00000000-0000-0000-0000-000000000002";

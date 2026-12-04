@@ -628,50 +628,85 @@ async function loadGroupsAndInvites(){
   renderSidebarList();
 }
 
-(async()=>{
-  const {data}=await sb.auth.getSession(); if(!data.session){location.href="/login";return}
-  me=data.session.user.id; token=data.session.access_token;
-  if(typeof ensureWs==="function") ensureWs().catch(()=>{});
-  const [a,b]=await Promise.all([sb.from("follows").select("following_id").eq("follower_id",me),sb.from("follows").select("follower_id").eq("following_id",me)]);
-  const mine=new Set((a.data||[]).map(r=>r.following_id)), ids=(b.data||[]).map(r=>r.follower_id).filter(id=>mine.has(id));
-  if(ids.length){const {data:ps}=await sb.from("profiles").select("id,username,display_name,avatar_url").in("id",ids);friends=ps||[];}
-  try{const r=await fetch("/api/messages/unread",{headers:{Authorization:"Bearer "+token}});unreadBySender=(await r.json()).data?.bySender||{};}catch{}
-  try{
-    const {data:nMsgs}=await sb.from("messages").select("id").or(`and(sender_id.eq.${me},recipient_id.eq.${NOTIF_BOT.id}),and(sender_id.eq.${NOTIF_BOT.id},recipient_id.eq.${me})`).limit(1);
-    hasNotifs=!!(nMsgs&&nMsgs.length)||!!unreadBySender[NOTIF_BOT.id];
-  }catch{}
-  await Promise.all([loadGroupsAndInvites(), refreshPresence()]);
-  setInterval(loadGroupsAndInvites,12000);
-  setInterval(()=>{if(!document.hidden)refreshPresence();},10000);
-  async function handleHashRoute(){
-    const w=location.hash.slice(1);
-    if(!w) return;
-    if(w.startsWith("call=")){
-      const gid=decodeURIComponent(w.slice(5));
-      if(gid.startsWith("dm_")){
-        const f=friends.find(x=>dmRoomId(me,x.id)===gid);
-        if(f && (!cur || curType!=="dm" || cur.id!==f.id)) await openChat(f);
-      } else {
-        const g=groups.find(x=>x.id===gid);
-        if(g && (!cur || curType!=="group" || cur.id!==g.id)) await openGroupChat(g);
+(()=>{
+  (async()=>{
+    const {data}=await sb.auth.getSession(); if(!data.session){location.href="/login";return}
+    me=data.session.user.id; token=data.session.access_token;
+    if(typeof ensureWs==="function") ensureWs().catch(()=>{});
+    const [a,b]=await Promise.all([sb.from("follows").select("following_id").eq("follower_id",me),sb.from("follows").select("follower_id").eq("following_id",me)]);
+    const mine=new Set((a.data||[]).map(r=>r.following_id)), ids=(b.data||[]).map(r=>r.follower_id).filter(id=>mine.has(id));
+    if(ids.length){const {data:ps}=await sb.from("profiles").select("id,username,display_name,avatar_url").in("id",ids);friends=ps||[];}
+    try{const r=await fetch("/api/messages/unread",{headers:{Authorization:"Bearer "+token}});unreadBySender=(await r.json()).data?.bySender||{};}catch{}
+    try{
+      const {data:nMsgs}=await sb.from("messages").select("id").or(`and(sender_id.eq.${me},recipient_id.eq.${NOTIF_BOT.id}),and(sender_id.eq.${NOTIF_BOT.id},recipient_id.eq.${me})`).limit(1);
+      hasNotifs=!!(nMsgs&&nMsgs.length)||!!unreadBySender[NOTIF_BOT.id];
+    }catch{}
+    await Promise.all([loadGroupsAndInvites(), refreshPresence()]);
+    setInterval(loadGroupsAndInvites,12000);
+    setInterval(()=>{if(!document.hidden)refreshPresence();},10000);
+    async function handleHashRoute(){
+      const w=location.hash.slice(1);
+      if(!w) return;
+      if(w.startsWith("call=")){
+        const gid=decodeURIComponent(w.slice(5));
+        if(gid.startsWith("dm_")){
+          const f=friends.find(x=>dmRoomId(me,x.id)===gid);
+          if(f && (!cur || curType!=="dm" || cur.id!==f.id)) await openChat(f);
+        } else {
+          const g=groups.find(x=>x.id===gid);
+          if(g && (!cur || curType!=="group" || cur.id!==g.id)) await openGroupChat(g);
+        }
+        if(typeof joinCall==="function" && (!window.wtInActiveCall || !window.wtInActiveCall())) joinCall(gid);
+        history.replaceState(null,"",location.pathname);
+        return;
       }
-      if(typeof joinCall==="function" && (!window.wtInActiveCall || !window.wtInActiveCall())) joinCall(gid);
-      history.replaceState(null,"",location.pathname);
-      return;
+      if(w===AI_BOT.id) openChat(AI_BOT);
+      else if(w===NOTIF_BOT.id) openChat(NOTIF_BOT);
+      else {const f=friends.find(x=>x.id===w);if(f)openChat(f);}
     }
-    if(w===AI_BOT.id) openChat(AI_BOT);
-    else if(w===NOTIF_BOT.id) openChat(NOTIF_BOT);
-    else {const f=friends.find(x=>x.id===w);if(f)openChat(f);}
-  }
-  addEventListener("hashchange",handleHashRoute);
-  await handleHashRoute();
-  sb.channel("dm-"+me).on("postgres_changes",{event:"INSERT",schema:"public",table:"messages",filter:`recipient_id=eq.${me}`},p=>{
-    const m=p.new;
-    if(m.sender_id===NOTIF_BOT.id) hasNotifs=true;
-    if(curType==="dm"&&cur&&cur.id===m.sender_id){bubble(m,false);if(window.wtMarkRead)wtMarkRead(m.sender_id);else api("/api/messages/read",{method:"POST",body:JSON.stringify({from:m.sender_id})}).catch(()=>{});}
-    else{unreadBySender[m.sender_id]=1;renderSidebarList()}
-  }).subscribe();
+    addEventListener("hashchange",handleHashRoute);
+    await handleHashRoute();
+    sb.channel("dm-"+me).on("postgres_changes",{event:"INSERT",schema:"public",table:"messages",filter:`recipient_id=eq.${me}`},p=>{
+      const m=p.new;
+      if(m.sender_id===NOTIF_BOT.id) hasNotifs=true;
+      if(curType==="dm"&&cur&&cur.id===m.sender_id){bubble(m,false);if(window.wtMarkRead)wtMarkRead(m.sender_id);else api("/api/messages/read",{method:"POST",body:JSON.stringify({from:m.sender_id})}).catch(()=>{});}
+      else{unreadBySender[m.sender_id]=1;renderSidebarList()}
+    }).subscribe();
+  })();
 })();
+
+/* ----- HTTP Polling Replacement for WebSockets (SnapDeploy Free-Tier Compatible) ----- */
+let wtHttpPollTimer = null;
+async function pollHttpEvents() {
+  if (!token || document.hidden) return;
+  try {
+    const res = await api("/api/ws/poll");
+    const evs = res?.events || [];
+    for (const m of evs) {
+      if (typeof handleWs === "function") await handleWs(m);
+    }
+  } catch {}
+}
+window.ensureWs = async function () {
+  if (!wtHttpPollTimer) {
+    wtHttpPollTimer = setInterval(pollHttpEvents, 1200);
+  }
+  return { readyState: 1 };
+};
+window.wsSend = function (obj) {
+  if (!token || !obj) return;
+  fetch("/api/ws/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify(obj)
+  }).then(async r => {
+    const j = await r.json().catch(() => ({}));
+    const evs = j?.data?.events || [];
+    for (const m of evs) {
+      if (typeof handleWs === "function") await handleWs(m);
+    }
+  }).catch(() => {});
+};
 
 function renderGroupPollCard(d,poll){
   d.classList.add("poll-msg");
