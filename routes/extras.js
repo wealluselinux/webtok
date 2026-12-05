@@ -15,7 +15,6 @@ const fs = require("fs");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-const { WebSocketServer } = require("ws");
 
 const NOTIF_ID = "00000000-0000-0000-0000-000000000001";
 const AI_ID = "00000000-0000-0000-0000-000000000002";
@@ -420,7 +419,7 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
       let need = null;
       if (req.method === "POST" && req.path === "/db" && (body.op === "insert" || body.op === "upsert")) need = { comments: "comment", messages: "message", videos: "post" }[body.table] || null;
       if (req.method === "POST" && req.path === "/storage/presign" && body.bucket === "videos") need = "post";
-      if (req.method === "PUT" && req.path === "/media/gdrive/upload") need = "post";
+      if (req.method === "PUT" && req.path === "/media/gdrive/upload" && (!req.query?.bucket || req.query.bucket === "videos")) need = "post";
       if (need && st.restrictions.includes(need)) return deny(res, 403, `You aren't allowed to ${need === "post" ? "post videos" : need === "comment" ? "comment" : "send messages"} right now.`);
       if (req.method === "POST" && req.path === "/db" && body.table === "videos" && body.op === "insert") {
         if (app.locals.checkMediaSafety) {
@@ -476,10 +475,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   /* ---------- public profile role badge (no sensitive fields) ---------- */
   app.get("/api/profiles/:id/badge", wrap(async req => {
     const id = String(req.params.id || "");
-    const viewerId = uidFrom(req);
-    if (viewerId && (await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [id, viewerId])).length) {
-      return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
-    }
     let u = (await run("SELECT role, role_since, role_expires_at, created_at FROM users WHERE id = ?", [id]))[0];
     if (u) u = await expireUserRoleIfDue(id, u);
     if (!u || !["owner", "co_owner", "admin", "moderator"].includes(u.role)) return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
@@ -829,7 +824,8 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const name = String(req.body?.name || "Sticker").trim().slice(0, 30) || "Sticker";
     const url = String(req.body?.url || "").trim();
-    if (!url || (R2_PUBLIC_URL && !url.startsWith(R2_PUBLIC_URL + "/avatars/")) || (!R2_PUBLIC_URL && !/^https?:\/\//i.test(url))) {
+    const isGDriveStk = /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}$/.test(url);
+    if (!url || (!isGDriveStk && ((R2_PUBLIC_URL && !url.startsWith(R2_PUBLIC_URL + "/avatars/")) || (!R2_PUBLIC_URL && !/^https?:\/\//i.test(url))))) {
       throw new HttpError(400, "Invalid sticker URL.");
     }
     if (app.locals.checkMediaSafety) {
@@ -858,8 +854,11 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
     const targetId = String(req.params.id || "").trim();
     if (!targetId) throw new HttpError(400, "Missing user");
-    const a = await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, targetId]);
-    return { data: { blocked: a.length > 0 }, error: null };
+    const [a, b] = await Promise.all([
+      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, targetId]),
+      run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [targetId, uid])
+    ]);
+    return { data: { blocked: a.length > 0, blockedBy: b.length > 0 }, error: null };
   }));
 
   app.post("/api/users/:id/block", wrap(async req => {
