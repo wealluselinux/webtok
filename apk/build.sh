@@ -23,13 +23,14 @@ mkdir -p build/gen build/classes build/dex
 "$BUILD_TOOLS/aapt2" link \
   -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml \
+  -A assets \
   --java build/gen \
   -o build/unsigned.apk \
   build/res.zip \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 2 \
-  --version-name 2.0.0
+  --version-code 3 \
+  --version-name 2.1.0
 
 javac -source 11 -target 11 -classpath "$ANDROID_JAR" -d build/classes \
   $(find src -name '*.java') build/gen/com/webtok/app/R.java

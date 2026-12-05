@@ -52,17 +52,19 @@ final class MessagesView implements Screen {
         root.removeAllViews();
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
+
         TextView h = Ui.text(act, "Messages", 28, Ui.TEXT, true);
-        h.setPadding(Ui.dp(20), Ui.dp(24), Ui.dp(20), Ui.dp(8));
+        h.setPadding(Ui.dp(20), Ui.dp(24), Ui.dp(20), Ui.dp(10));
         col.addView(h);
+
         final LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(Ui.dp(10), 0, Ui.dp(10), Ui.dp(16));
+        list.setPadding(Ui.dp(12), 0, Ui.dp(12), Ui.dp(16));
         ScrollView sv = new ScrollView(act);
         sv.addView(list);
         col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        final TextView loading = Ui.text(act, "Loading friends…", 14, Ui.MUTED, false);
+        final TextView loading = Ui.text(act, "Loading friends...", 14, Ui.MUTED, false);
         loading.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), 0);
         list.addView(loading);
 
@@ -107,8 +109,8 @@ final class MessagesView implements Screen {
     private View friendRow(final Friend f) {
         LinearLayout row = new LinearLayout(act);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
-        row.setBackground(Ui.round(Ui.CONT, 24));
+        row.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        row.setBackground(Ui.ripple(Ui.CONT, Ui.PCONT, 24, false));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(8);
         row.setLayoutParams(lp);
@@ -119,7 +121,8 @@ final class MessagesView implements Screen {
         meta.setPadding(Ui.dp(14), 0, 0, 0);
         meta.addView(Ui.text(act, f.name, 16, Ui.TEXT, true));
         meta.addView(Ui.text(act, "@" + f.username, 13, Ui.MUTED, false));
-        row.addView(meta);
+        row.addView(meta, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(Ui.icon(act, "chevron_right", 22, Ui.MUTED));
         row.setOnClickListener(v -> showChat(f));
         return row;
     }
@@ -133,13 +136,14 @@ final class MessagesView implements Screen {
 
         LinearLayout head = new LinearLayout(act);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(Ui.dp(8), Ui.dp(14), Ui.dp(16), Ui.dp(10));
+        head.setPadding(Ui.dp(8), Ui.dp(14), Ui.dp(16), Ui.dp(12));
         head.setBackgroundColor(Ui.CONT);
-        TextView back = Ui.text(act, "‹", 30, Ui.TEXT, true);
-        back.setPadding(Ui.dp(12), 0, Ui.dp(12), Ui.dp(4));
+        TextView back = Ui.icon(act, "arrow_back", 24, Ui.TEXT);
+        back.setBackground(Ui.ripple(Color.TRANSPARENT, Ui.PCONT, 999, false));
+        back.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
         back.setOnClickListener(v -> showList());
         head.addView(back);
-        head.addView(Ui.avatar(act, f.avatar, f.name, 36), new LinearLayout.LayoutParams(Ui.dp(36), Ui.dp(36)));
+        head.addView(Ui.avatar(act, f.avatar, f.name, 38), new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38)));
         TextView title = Ui.text(act, f.name, 17, Ui.TEXT, true);
         title.setPadding(Ui.dp(12), 0, 0, 0);
         head.addView(title);
@@ -155,27 +159,43 @@ final class MessagesView implements Screen {
         LinearLayout bar = new LinearLayout(act);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(10));
-        final EditText in = Ui.field(act, "Message " + f.name + "…", false);
+        bar.setBackgroundColor(Ui.LOW);
+
+        TextView stk = Ui.icon(act, "sentiment_satisfied", 22, Ui.PRIMARY);
+        stk.setBackground(Ui.ripple(Ui.PCONT, Ui.PRIMARY, 999, false));
+        stk.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-2, -2);
+        stLp.rightMargin = Ui.dp(8);
+        bar.addView(stk, stLp);
+
+        final EditText in = Ui.field(act, "Message " + f.name + "...", false);
         bar.addView(in, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView send = Ui.button(act, "Send", 0, null);
+        View send = Ui.pillButton(act, "send", "Send", 0, null);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
         slp.leftMargin = Ui.dp(8);
         bar.addView(send, slp);
         col.addView(bar);
+
+        stk.setOnClickListener(v -> Ui.showStickerPicker(act, tag -> sendBody(f, tag)));
         send.setOnClickListener(v -> {
             final String t = in.getText().toString().trim();
             if (t.isEmpty()) return;
             in.setText("");
-            Ui.IO.execute(() -> {
-                try {
-                    Api.insert("messages", new JSONObject().put("recipient_id", f.id).put("body", t));
-                    root.post(() -> loadMessages(true));
-                } catch (Exception e) { root.post(() -> Ui.toast(act, e.getMessage())); }
-            });
+            sendBody(f, t);
         });
+
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
         loadMessages(true);
         Ui.IO.execute(() -> { try { Api.call("POST", "/api/messages/read", new JSONObject().put("from", f.id)); } catch (Exception ignored) { } });
+    }
+
+    private void sendBody(final Friend f, final String body) {
+        Ui.IO.execute(() -> {
+            try {
+                Api.insert("messages", new JSONObject().put("recipient_id", f.id).put("body", body));
+                root.post(() -> loadMessages(true));
+            } catch (Exception e) { root.post(() -> Ui.toast(act, e.getMessage())); }
+        });
     }
 
     private void loadMessages(final boolean forceScroll) {
@@ -198,9 +218,13 @@ final class MessagesView implements Screen {
                     lastSig = sig;
                     chatList.removeAllViews();
                     if (rows.length() == 0) {
-                        TextView t = Ui.text(act, "Say hi 👋", 15, Ui.MUTED, false);
-                        t.setPadding(Ui.dp(6), Ui.dp(10), 0, 0);
-                        chatList.addView(t);
+                        LinearLayout empty = new LinearLayout(act);
+                        empty.setGravity(Gravity.CENTER_VERTICAL);
+                        empty.setPadding(Ui.dp(8), Ui.dp(14), 0, 0);
+                        empty.addView(Ui.icon(act, "waving_hand", 20, Ui.PRIMARY));
+                        TextView t = Ui.text(act, "  Say hi to " + f.name, 15, Ui.MUTED, false);
+                        empty.addView(t);
+                        chatList.addView(empty);
                     }
                     for (int i = rows.length() - 1; i >= 0; i--) {
                         JSONObject m = rows.optJSONObject(i);
@@ -216,18 +240,18 @@ final class MessagesView implements Screen {
 
     private View bubble(JSONObject m) {
         boolean mine = m.optString("sender_id").equals(Api.uid());
-        String body = m.optString("body")
-                .replaceAll("\\[sticker(_url)?:[^\\]]*\\]", "[sticker]")
-                .replaceAll("\\[video_share:[^\\]]*\\]", "🎬 Shared a video");
-        TextView t = Ui.text(act, body, 15, mine ? Ui.ON_PRIMARY : Ui.TEXT, false);
-        t.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
-        t.setBackground(Ui.round(mine ? Ui.PRIMARY : Ui.HIGHEST, 20));
-        t.setMaxWidth(Math.round(act.getResources().getDisplayMetrics().widthPixels * 0.78f));
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+        box.setBackground(Ui.round(mine ? Ui.PRIMARY : Ui.HIGHEST, 20));
+        Ui.renderRichBody(act, box, m.optString("body"),
+                mine ? Ui.ON_PRIMARY : Ui.TEXT,
+                mine ? Ui.ON_PRIMARY : Ui.MUTED);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = mine ? Gravity.END : Gravity.START;
-        lp.topMargin = Ui.dp(4);
-        t.setLayoutParams(lp);
-        return t;
+        lp.topMargin = Ui.dp(6);
+        box.setLayoutParams(lp);
+        return box;
     }
 
     @Override public View view() { return root; }

@@ -13,7 +13,7 @@ import android.widget.TextView;
 
 /** Web Tok Native: Material You shell with bottom navigation (Feed, Messages, Profile, More). */
 public class MainActivity extends Activity {
-    private static final String[] GLYPH = {"▶", "💬", "👤", "☰"};
+    private static final String[] ICON = {"play_circle", "chat_bubble", "account_circle", "menu"};
     private static final String[] LABEL = {"Feed", "Messages", "Profile", "More"};
 
     private FrameLayout content;
@@ -29,7 +29,12 @@ public class MainActivity extends Activity {
         Ui.init(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         applySystemBars();
-        if (Api.signedIn()) showMain(); else showAuth();
+        if (Api.signedIn()) {
+            showMain();
+            Ui.syncThemeFromServer(this, this::recreateTheme);
+        } else {
+            showAuth();
+        }
     }
 
     private void applySystemBars() {
@@ -41,6 +46,17 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    void recreateTheme() {
+        applySystemBars();
+        if (Api.signedIn()) {
+            int keep = current >= 0 ? current : 0;
+            showMain();
+            select(keep);
+        } else {
+            showAuth();
+        }
     }
 
     private void showAuth() {
@@ -64,8 +80,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            TextView pill = Ui.text(this, GLYPH[i], 20, Ui.MUTED, true);
-            pill.setGravity(Gravity.CENTER);
+            TextView pill = Ui.icon(this, ICON[i], 22, Ui.MUTED);
             pill.setWidth(Ui.dp(64));
             pill.setHeight(Ui.dp(32));
             pills[i] = pill;

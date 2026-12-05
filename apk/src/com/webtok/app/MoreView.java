@@ -11,12 +11,12 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
-/** Shortcuts to the parts of Web Tok that still live on the website, plus staff-only Admin panel. */
+/** Shortcuts to the parts of Web Tok that live on the website, plus staff-only Admin panel. */
 final class MoreView implements Screen {
     private final Activity act;
     private final ScrollView root;
     private final LinearLayout col;
-    private TextView adminRow;
+    private View adminRow;
     private boolean checkedStaff = false;
 
     MoreView(Activity a) {
@@ -31,35 +31,46 @@ final class MoreView implements Screen {
         TextView h = Ui.text(a, "More", 28, Ui.TEXT, true);
         h.setPadding(Ui.dp(4), 0, 0, Ui.dp(4));
         col.addView(h);
-        TextView sub = Ui.text(a, "Web Tok Native · these open on the website", 13, Ui.MUTED, false);
+        TextView sub = Ui.text(a, "Web Tok Native · opens on the website", 13, Ui.MUTED, false);
         sub.setPadding(Ui.dp(4), 0, 0, Ui.dp(14));
         col.addView(sub);
 
-        col.addView(row("⬆", "Upload videos", "/upload"));
-        col.addView(row("🎮", "Games", "/games"));
-        col.addView(row("🛍", "Tok Shop", "/shop"));
-        col.addView(row("🔔", "Activity", "/activity"));
-        col.addView(row("🎵", "Sounds & Webify", "/sounds"));
-        col.addView(row("⌨", "Developer Studio", "/developer"));
-        adminRow = row("🛡", "Admin panel", "/admin");
+        col.addView(row("upload", "Upload videos", "/upload"));
+        col.addView(row("sports_esports", "Games", "/games"));
+        col.addView(row("storefront", "Tok Shop", "/shop"));
+        col.addView(row("notifications", "Activity", "/activity"));
+        col.addView(row("music_note", "Sounds & Webify", "/sounds"));
+        col.addView(row("code", "Developer Studio", "/developer"));
+        adminRow = row("admin_panel_settings", "Admin panel", "/admin");
         adminRow.setVisibility(View.GONE);
         col.addView(adminRow);
-        col.addView(row("🔒", "Privacy Policy", "/privacy"));
-        col.addView(row("📄", "Terms of Service", "/terms"));
+        col.addView(row("privacy_tip", "Privacy Policy", "/privacy"));
+        col.addView(row("description", "Terms of Service", "/terms"));
     }
 
-    private TextView row(String glyph, String label, final String path) {
-        TextView t = Ui.text(act, glyph + "   " + label, 16, Ui.TEXT, true);
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(Ui.dp(20), Ui.dp(16), Ui.dp(20), Ui.dp(16));
-        t.setBackground(Ui.round(Ui.CONT, 24));
+    private View row(String iconName, String label, final String path) {
+        LinearLayout r = new LinearLayout(act);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(16), Ui.dp(12));
+        r.setBackground(Ui.ripple(Ui.CONT, Ui.PCONT, 24, false));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(8);
-        t.setLayoutParams(lp);
-        t.setOnClickListener(v -> {
+        r.setLayoutParams(lp);
+
+        TextView badge = Ui.icon(act, iconName, 22, Ui.ON_PCONT);
+        badge.setBackground(Ui.round(Ui.PCONT, 14));
+        badge.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        r.addView(badge);
+
+        TextView t = Ui.text(act, label, 16, Ui.TEXT, true);
+        t.setPadding(Ui.dp(14), 0, 0, 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        r.addView(Ui.icon(act, "chevron_right", 22, Ui.MUTED));
+        r.setOnClickListener(v -> {
             try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Api.BASE + path))); } catch (Exception ignored) { }
         });
-        return t;
+        return r;
     }
 
     private void checkStaff() {

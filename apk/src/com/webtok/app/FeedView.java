@@ -7,13 +7,12 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.GestureDetector;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -66,7 +65,7 @@ final class FeedView extends FrameLayout implements Screen {
         spin = new ProgressBar(a);
         stage.addView(spin, new LayoutParams(Ui.dp(40), Ui.dp(40), Gravity.CENTER));
 
-        status = Ui.text(a, "Loading feed…", 15, Color.WHITE, false);
+        status = Ui.text(a, "Loading feed...", 15, Color.WHITE, false);
         status.setGravity(Gravity.CENTER);
         status.setPadding(Ui.dp(32), 0, Ui.dp(32), 0);
         stage.addView(status, new LayoutParams(-1, -2, Gravity.CENTER));
@@ -85,22 +84,25 @@ final class FeedView extends FrameLayout implements Screen {
         cap.addView(titleT);
         stage.addView(cap, new LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        // action rail
+        // M3 action rail with Material Symbols Rounded icons
         LinearLayout rail = new LinearLayout(a);
         rail.setOrientation(LinearLayout.VERTICAL);
         rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        likeG = railGlyph("♥");
+        followG = railGlyph("add");
+        likeG = railGlyph("favorite");
         likeC = railCount();
+        TextView cmtG = railGlyph("chat_bubble");
         cmtC = railCount();
-        TextView cmtG = railGlyph("💬");
-        followG = railGlyph("＋");
-        TextView shareG = railGlyph("↗");
+        TextView shareG = railGlyph("share");
+
         likeG.setOnClickListener(v -> toggleLike());
         cmtG.setOnClickListener(v -> showComments());
         followG.setOnClickListener(v -> toggleFollow());
         shareG.setOnClickListener(v -> share());
-        rail.addView(followG); rail.addView(likeG); rail.addView(likeC);
-        rail.addView(cmtG); rail.addView(cmtC); rail.addView(shareG);
+        rail.addView(followG);
+        rail.addView(likeG); rail.addView(likeC);
+        rail.addView(cmtG); rail.addView(cmtC);
+        rail.addView(shareG);
         LayoutParams rlp = new LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         rlp.setMargins(0, 0, Ui.dp(10), Ui.dp(28));
         stage.addView(rail, rlp);
@@ -120,11 +122,10 @@ final class FeedView extends FrameLayout implements Screen {
         load();
     }
 
-    private TextView railGlyph(String g) {
-        TextView t = Ui.text(act, g, 22, Color.WHITE, true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.round(Color.parseColor("#66000000"), 26));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52));
+    private TextView railGlyph(String iconName) {
+        TextView t = Ui.icon(act, iconName, 24, Color.WHITE);
+        t.setBackground(Ui.ripple(Color.parseColor("#77000000"), Ui.PCONT, 26, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50));
         lp.topMargin = Ui.dp(14);
         t.setLayoutParams(lp);
         return t;
@@ -133,7 +134,7 @@ final class FeedView extends FrameLayout implements Screen {
     private TextView railCount() {
         TextView t = Ui.text(act, "0", 12, Color.WHITE, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(0, Ui.dp(2), 0, 0);
+        t.setPadding(0, Ui.dp(3), 0, 0);
         return t;
     }
 
@@ -190,7 +191,7 @@ final class FeedView extends FrameLayout implements Screen {
                 });
             } catch (Exception e) {
                 final String m = e.getMessage();
-                post(() -> { spin.setVisibility(GONE); status.setText("Couldn't load the feed.\n" + m + "\n\nPull the app back up to retry."); });
+                post(() -> { spin.setVisibility(GONE); status.setText("Couldn't load the feed.\n" + m); });
             }
         });
     }
@@ -215,7 +216,7 @@ final class FeedView extends FrameLayout implements Screen {
         boolean mine = v.userId.equals(Api.uid());
         followG.setVisibility(mine ? GONE : VISIBLE);
         boolean f = following.contains(v.userId);
-        followG.setText(f ? "✓" : "＋");
+        followG.setText(f ? "check" : "add");
         followG.setTextColor(f ? Ui.PRIMARY : Color.WHITE);
     }
 
@@ -272,7 +273,7 @@ final class FeedView extends FrameLayout implements Screen {
         Vid v = vids.get(idx);
         Intent i = new Intent(Intent.ACTION_SEND);
         i.setType("text/plain");
-        i.putExtra(Intent.EXTRA_TEXT, v.title + " — @" + v.username + " on Web Tok\n" + Api.BASE + "/scroll#v=" + v.id);
+        i.putExtra(Intent.EXTRA_TEXT, v.title + " - @" + v.username + " on Web Tok\n" + Api.BASE + "/scroll#v=" + v.id);
         act.startActivity(Intent.createChooser(i, "Share video"));
     }
 
@@ -283,23 +284,42 @@ final class FeedView extends FrameLayout implements Screen {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Ui.dp(16), Ui.dp(16), Ui.dp(16), Ui.dp(12));
-        GradientDrawable bg = Ui.round(Ui.HIGH, 28);
-        root.setBackground(bg);
-        root.addView(Ui.text(act, "Comments", 20, Ui.TEXT, true));
+        root.setPadding(Ui.dp(18), Ui.dp(18), Ui.dp(18), Ui.dp(14));
+        root.setBackground(Ui.round(Ui.CONT, 28));
+
+        LinearLayout hdr = new LinearLayout(act);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.addView(Ui.text(act, "Comments", 20, Ui.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView cls = Ui.icon(act, "close", 22, Ui.MUTED);
+        cls.setBackground(Ui.ripple(Color.TRANSPARENT, Ui.PCONT, 999, false));
+        cls.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
+        cls.setOnClickListener(x -> dlg.dismiss());
+        hdr.addView(cls);
+        root.addView(hdr);
+
         final LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
         ScrollView sv = new ScrollView(act);
         sv.addView(list);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, Ui.dp(300)));
-        final TextView loading = Ui.text(act, "Loading…", 14, Ui.MUTED, false);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, Ui.dp(320)));
+        final TextView loading = Ui.text(act, "Loading...", 14, Ui.MUTED, false);
         loading.setPadding(0, Ui.dp(12), 0, Ui.dp(12));
         list.addView(loading);
+
         LinearLayout row = new LinearLayout(act);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText in = Ui.field(act, "Add a comment…", false);
+        row.setPadding(0, Ui.dp(10), 0, 0);
+
+        TextView stkBtn = Ui.icon(act, "sentiment_satisfied", 22, Ui.PRIMARY);
+        stkBtn.setBackground(Ui.ripple(Ui.PCONT, Ui.PRIMARY, 999, false));
+        stkBtn.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-2, -2);
+        stLp.rightMargin = Ui.dp(8);
+        row.addView(stkBtn, stLp);
+
+        final EditText in = Ui.field(act, "Add a comment...", false);
         row.addView(in, new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView send = Ui.button(act, "Post", 0, null);
+        final View send = Ui.pillButton(act, "send", "Post", 0, null);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
         slp.leftMargin = Ui.dp(8);
         row.addView(send, slp);
@@ -320,22 +340,33 @@ final class FeedView extends FrameLayout implements Screen {
                 final Map<String, String> fn = names;
                 post(() -> {
                     list.removeAllViews();
-                    if (fcs.length() == 0) { TextView t = Ui.text(act, "No comments yet.", 14, Ui.MUTED, false); t.setPadding(0, Ui.dp(12), 0, 0); list.addView(t); }
+                    if (fcs.length() == 0) {
+                        TextView t = Ui.text(act, "No comments yet.", 14, Ui.MUTED, false);
+                        t.setPadding(0, Ui.dp(12), 0, 0);
+                        list.addView(t);
+                    }
                     for (int i = 0; i < fcs.length(); i++) {
                         JSONObject c = fcs.optJSONObject(i);
                         if (c == null) continue;
                         LinearLayout item = new LinearLayout(act);
                         item.setOrientation(LinearLayout.VERTICAL);
-                        item.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
-                        String txt = c.optString("text").replaceAll("\\[sticker(_url)?:[^\\]]*\\]", "[sticker]");
+                        item.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(8));
                         item.addView(Ui.text(act, "@" + fn.getOrDefault(c.optString("user_id"), "user"), 13, Ui.PRIMARY, true));
-                        item.addView(Ui.text(act, txt, 15, Ui.TEXT, false));
+                        Ui.renderRichBody(act, item, c.optString("text"), Ui.TEXT, Ui.MUTED);
                         list.addView(item);
                     }
                 });
             } catch (Exception e) { post(() -> loading.setText("Couldn't load comments: " + e.getMessage())); }
         });
         reload[0].run();
+
+        stkBtn.setOnClickListener(x -> Ui.showStickerPicker(act, tag -> Ui.IO.execute(() -> {
+            try {
+                Api.insert("comments", new JSONObject().put("video_id", v.id).put("text", tag));
+                v.comments++;
+                post(() -> { refreshRail(v); reload[0].run(); });
+            } catch (Exception e) { post(() -> Ui.toast(act, e.getMessage())); }
+        })));
 
         send.setOnClickListener(x -> {
             final String t = in.getText().toString().trim();
