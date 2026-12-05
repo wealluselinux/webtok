@@ -1,18 +1,19 @@
-# Web Tok Android APK
+# Web Tok Native Android App (`/apk`)
 
-This folder contains the Android WebView wrapper app for Web Tok (`https://webtok-nqo1.onrender.com`) and the prebuilt signed `webtok.apk`.
+This folder contains the **native Material You (M3) Android app** for Web Tok (`https://webtok-nqo1.onrender.com`) and the prebuilt signed `webtok.apk` (`v2.0.0`) — built from scratch with Android SDK views and `VideoView` (no WebView).
 
-## Contents
-- `webtok.apk` — Signed Android APK ready to install on Android 7.0+ (`minSdk 24`, `targetSdk 34`).
-- `AndroidManifest.xml` — App manifest (`com.webtok.app`) with internet, file upload, and audio/camera permissions for calls.
-- `src/com/webtok/app/MainActivity.java` — Full-screen Material You WebView container with file picker, voice-call permissions, fullscreen video, back navigation, and offline retry view.
-- `res/` — Material You dark theme and launcher icons generated from `public/images/logo.png`.
-- `build.sh` — Reproducible CLI build script (`aapt2`, `javac`, `d8`, `zipalign`, `apksigner`).
+## Features
+- **Auth (`AuthView.java`)**: Native sign-in and account creation against `/api/auth/login` and `/api/auth/signup` with automatic JWT refresh.
+- **Vertical Video Feed (`FeedView.java`)**: Full-screen swipe-up/down `VideoView` feed, tap to pause/play, likes, follow toggle, share sheet, and Material You comments modal.
+- **Messages (`MessagesView.java`)**: Mutual-friends DM list and live chat threads.
+- **Profile (`ProfileView.java`)**: Material You profile card, follower/following/video stats, video grid with fullscreen playback, and sign-out.
+- **More (`MoreView.java`)**: Shortcuts to Upload, Games, Tok Shop, Activity, Sounds/Webify, Developer Studio, and staff-only Admin panel.
+- **Material You Theme (`Ui.java`)**: Adapts automatically to Android Light/Dark mode using M3 tonal surfaces.
 
 ## Install on Android
-1. Download `webtok.apk` (or tap **Get Android APK** on the Web Tok home page).
-2. Open the downloaded `WebTok.apk` file on your Android phone.
-3. If prompted, allow **Install unknown apps** for your browser or file manager.
+1. Download `webtok.apk` (or tap **Get Android APK** on `https://webtok-nqo1.onrender.com`).
+2. Open `WebTok.apk` on your Android phone (`minSdk 24` / Android 7.0+).
+3. Allow **Install unknown apps** if prompted.
 
 ## Rebuild
 Run inside a shell with JDK 17, `zip`, and Android SDK 34 (`ANDROID_HOME`):

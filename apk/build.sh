@@ -28,11 +28,11 @@ mkdir -p build/gen build/classes build/dex
   build/res.zip \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name 1.0.0
+  --version-code 2 \
+  --version-name 2.0.0
 
 javac -source 11 -target 11 -classpath "$ANDROID_JAR" -d build/classes \
-  src/com/webtok/app/MainActivity.java build/gen/com/webtok/app/R.java
+  $(find src -name '*.java') build/gen/com/webtok/app/R.java
 
 "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 24 --output build/dex \
   $(find build/classes -name '*.class')
