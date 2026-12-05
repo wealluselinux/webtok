@@ -3,7 +3,7 @@ const https = require("https");
 const http = require("http");
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
-const VIDEO_MIME_RE = /^video\/(mp4|webm|quicktime|x-m4v)$/i;
+const VIDEO_MIME_RE = /^(?:video\/(mp4|webm|quicktime|x-m4v)|image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm|x-m4a))$/i;
 const MAX_UPLOAD_BYTES = 105 * 1024 * 1024; // 105 MB hard cap
 const OWNER_TTL_MS = 30 * 60 * 1000;
 
@@ -252,7 +252,8 @@ function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
     try {
       const uid = uidFrom(req);
       if (!uid) return res.status(401).json({ data: null, error: { message: "Sign in required" } });
-      if (req.wt && Array.isArray(req.wt.restrictions) && req.wt.restrictions.includes("post")) {
+      const bucket = String(req.query.bucket || "videos");
+      if (bucket === "videos" && req.wt && Array.isArray(req.wt.restrictions) && req.wt.restrictions.includes("post")) {
         return res.status(403).json({ data: null, error: { message: "You aren't allowed to post videos right now." } });
       }
       if (!isGDriveEnabled()) {

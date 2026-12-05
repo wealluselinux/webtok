@@ -2,18 +2,13 @@ const crypto = require("crypto");
 
 module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, removeFromR2, R2_PUBLIC_URL }) {
   /* ---------- 24-hour Stories ---------- */
-  app.get("/api/stories", wrap(async req => {
+  app.get("/api/stories", wrap(async () => {
     const now = nowIso();
-    const uid = uidFrom(req);
-    const blockSql = uid
-      ? ` AND s.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`
-      : "";
-    const args = uid ? [now, uid, uid] : [now];
     const rows = await run(`
       SELECT s.id, s.user_id, s.media_url, s.media_type, s.caption, s.created_at, s.expires_at,
         p.username, p.display_name, p.avatar_url
       FROM stories s LEFT JOIN profiles p ON p.id = s.user_id
-      WHERE s.expires_at > ?${blockSql} ORDER BY s.created_at DESC LIMIT 100`, args);
+      WHERE s.expires_at > ? ORDER BY s.created_at DESC LIMIT 100`, [now]);
     return { data: rows, error: null };
   }));
   app.post("/api/stories", wrap(async req => {
@@ -49,8 +44,13 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
     const artist = String(req.body?.artist || "").trim().slice(0, 40) || "Original sound";
     const storage_path = String(req.body?.storage_path || "").trim();
     if (!title) throw new HttpError(400, "Enter a sound title.");
-    if (!storage_path.startsWith(uid + "/") || /\.\./.test(storage_path)) throw new HttpError(400, "Invalid storage path.");
-    const audio_url = `${R2_PUBLIC_URL}/sounds/${storage_path}`;
+    let audio_url;
+    if (/^gdrive:([A-Za-z0-9_-]{10,120})$/.test(storage_path)) {
+      audio_url = `/api/media/gdrive/${storage_path.slice(7)}`;
+    } else {
+      if (!storage_path.startsWith(uid + "/") || /\.\./.test(storage_path)) throw new HttpError(400, "Invalid storage path.");
+      audio_url = `${R2_PUBLIC_URL}/sounds/${storage_path}`;
+    }
     const id = crypto.randomUUID(), ts = nowIso();
     await db.execute({ sql: "INSERT INTO sounds (id, user_id, title, artist, audio_url, storage_path, created_at) VALUES (?,?,?,?,?,?,?)", args: [id, uid, title, artist, audio_url, storage_path, ts] });
     return { data: { id, user_id: uid, title, artist, audio_url, created_at: ts }, error: null };
@@ -64,7 +64,7 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
         { sql: "DELETE FROM video_sounds WHERE sound_id = ?", args: [sid] },
         { sql: "DELETE FROM sounds WHERE id = ? AND user_id = ?", args: [sid, uid] }
       ], "write");
-      if (s.storage_path && removeFromR2) await removeFromR2([`sounds/${s.storage_path}`]);
+      if (s.storage_path && removeFromR2) await removeFromR2([s.storage_path.startsWith("gdrive:") ? s.storage_path : `sounds/${s.storage_path}`]);
     }
     return { data: true, error: null };
   }));
