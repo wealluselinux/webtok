@@ -12,6 +12,7 @@ const { createClient } = require("@libsql/client");
 const {
   isGDriveEnabled,
   deleteFromGDrive,
+  deleteUserGDriveFolder,
   isRecentGDriveUploadOwner,
   mountGDriveRoutes
 } = require("./routes/gdrive-storage");
@@ -158,6 +159,10 @@ function cleanTheme(raw) {
   return out;
 }
 
+function gdriveKeyFromUrl(u) {
+  const m = /^\/api\/media\/gdrive\/([A-Za-z0-9_-]{10,120})/.exec(String(u || "").trim());
+  return m ? `gdrive:${m[1]}` : null;
+}
 const GDRIVE_STORAGE_RE = /^gdrive:([A-Za-z0-9_-]{10,120})$/;
 
 async function prepareRow(t, raw, uid, op) {
@@ -293,7 +298,13 @@ async function runQuery(p, uid) {
         sql += p.ignoreDuplicates || !upd.length ? ` ON CONFLICT(${target.map(c => `"${c}"`).join(",")}) DO NOTHING`
           : ` ON CONFLICT(${target.map(c => `"${c}"`).join(",")}) DO UPDATE SET ${upd.map(c => `"${c}" = excluded."${c}"`).join(",")}`;
       }
+      let oldAvatarKey = null;
+      if (t === "profiles" && op === "upsert" && row.avatar_url) {
+        const prev = (await run("SELECT avatar_url FROM profiles WHERE id = ?", [uid]))[0];
+        if (prev?.avatar_url && prev.avatar_url !== row.avatar_url) oldAvatarKey = gdriveKeyFromUrl(prev.avatar_url);
+      }
       const rs = await db.execute({ sql, args: names.map(c => row[c]) });
+      if (oldAvatarKey) removeFromR2([oldAvatarKey]).catch(() => {});
       done.push(t === "messages" ? { ...row, __rowid: Number(rs.lastInsertRowid) } : row);
     }
     return ret(done);
@@ -302,8 +313,14 @@ async function runQuery(p, uid) {
     const sets = Object.keys(p.data || {}).filter(c => (P.upd || []).includes(c));
     if (!sets.length) throw new HttpError(400, "Nothing to update");
     const probe = await prepareRow(t, { ...p.data }, uid, "update");
+    let oldAvatarKey = null;
+    if (t === "profiles" && sets.includes("avatar_url")) {
+      const prev = (await run("SELECT avatar_url FROM profiles WHERE id = ?", [uid]))[0];
+      if (prev?.avatar_url && prev.avatar_url !== probe.avatar_url) oldAvatarKey = gdriveKeyFromUrl(prev.avatar_url);
+    }
     const w = where(t, p, P.owner, uid, false);
     await db.execute({ sql: `UPDATE ${t} SET ${sets.map(c => `"${c}" = ?`).join(",")}${w.sql}`, args: [...sets.map(c => probe[c]), ...w.args] });
+    if (oldAvatarKey) removeFromR2([oldAvatarKey]).catch(() => {});
     if (!p.returning) return { data: null };
     const w2 = where(t, p, P.owner, uid, false);
     return { data: (await run(`SELECT ${T.cols.map(c => `"${c}"`).join(",")} FROM ${t}${w2.sql}`, w2.args)).map(r => outRow(t, r)) };
@@ -444,15 +461,36 @@ app.post("/api/rpc/:fn", wrap(async req => {
   if (req.params.fn === "delete_my_account") {
     if (!uid) throw new HttpError(401, "Sign in required");
     const vids = await run("SELECT id, storage_path FROM videos WHERE user_id = ?", [uid]);
-    const prof = (await run("SELECT avatar_url FROM profiles WHERE id = ?", [uid]))[0];
-    const keys = vids.filter(v => v.storage_path).map(v => `videos/${v.storage_path}`);
-    if (prof?.avatar_url && R2_PUBLIC_URL) keys.push(String(prof.avatar_url).replace(R2_PUBLIC_URL + "/", "").split("?")[0]);
+    const prof = (await run("SELECT avatar_url, theme FROM profiles WHERE id = ?", [uid]))[0];
+    const keys = vids.filter(v => v.storage_path).map(v => v.storage_path.startsWith("gdrive:") ? v.storage_path : `videos/${v.storage_path}`);
+    const addMediaUrl = u => {
+      const gk = gdriveKeyFromUrl(u);
+      if (gk) keys.push(gk);
+      else if (u && R2_PUBLIC_URL && String(u).startsWith(R2_PUBLIC_URL + "/")) keys.push(String(u).replace(R2_PUBLIC_URL + "/", "").split("?")[0]);
+    };
+    if (prof?.avatar_url) addMediaUrl(prof.avatar_url);
+    try { const th = safeJson(prof?.theme, {}); if (th?.wallpaper) addMediaUrl(th.wallpaper); } catch {}
+    for (const [tbl, col] of [["stories", "media_url"], ["user_stickers", "url"], ["sounds", "storage_path"]]) {
+      try {
+        const rows = await run(`SELECT ${col} AS val FROM ${tbl} WHERE user_id = ?`, [uid]);
+        rows.forEach(r => {
+          if (!r.val) return;
+          if (String(r.val).startsWith("gdrive:")) keys.push(r.val);
+          else if (tbl === "sounds" && !String(r.val).startsWith("/")) keys.push(`sounds/${r.val}`);
+          else addMediaUrl(r.val);
+        });
+      } catch {}
+    }
     const stmts = [];
     for (const v of vids) stmts.push({ sql: "DELETE FROM likes WHERE video_id = ?", args: [v.id] }, { sql: "DELETE FROM comments WHERE video_id = ?", args: [v.id] }, { sql: "DELETE FROM video_views WHERE video_id = ?", args: [v.id] });
     stmts.push(...[["likes", "user_id"], ["comments", "user_id"], ["video_views", "user_id"], ["videos", "user_id"], ["follows", "follower_id"], ["follows", "following_id"], ["messages", "sender_id"], ["messages", "recipient_id"], ["profiles", "id"], ["users", "id"]]
       .map(([t, c]) => ({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] })));
     await db.batch(stmts, "write");
+    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"]]) {
+      await db.execute({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] }).catch(() => {});
+    }
     await removeFromR2(keys);
+    if (isGDriveEnabled()) await deleteUserGDriveFolder(uid).catch(e => console.warn("GDrive folder delete failed:", e.message));
     return { data: true, error: null };
   }
   throw new HttpError(404, "Unknown function");

@@ -245,6 +245,32 @@ async function deleteFromGDrive(fileIds) {
   }
 }
 
+
+async function deleteUserGDriveFolder(uid) {
+  const parent = String(cfg().folderId || "").trim();
+  const safeUid = String(uid || "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
+  if (!parent || !safeUid || !isGDriveConfigured()) return;
+  const cacheKey = `${parent}:${safeUid}`;
+  let folderId = userFolderCache.get(cacheKey);
+  if (!folderId) {
+    const q = `name='${safeUid}' and '${parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=5`;
+    const sr = await gdriveFetch(searchUrl, { method: "GET", signal: AbortSignal.timeout(15000) }).catch(() => null);
+    if (sr && sr.ok) {
+      const sj = await sr.json().catch(() => ({}));
+      const ids = (sj.files || []).map(f => f.id).filter(Boolean);
+      if (ids.length) {
+        await deleteFromGDrive(ids);
+        userFolderCache.delete(cacheKey);
+        return;
+      }
+    }
+    return;
+  }
+  await deleteFromGDrive([folderId]);
+  userFolderCache.delete(cacheKey);
+}
+
 function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
   const uploadGuard = typeof limit === "function" ? limit(40, 600000) : (_req, _res, next) => next();
 
@@ -363,6 +389,7 @@ module.exports = {
   getOrCreateUserFolder,
   uploadToGDrive,
   deleteFromGDrive,
+  deleteUserGDriveFolder,
   registerGDriveUploadOwner,
   isRecentGDriveUploadOwner,
   mountGDriveRoutes,
