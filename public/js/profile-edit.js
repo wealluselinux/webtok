@@ -27,17 +27,22 @@ $("ep-file").onchange = e => {
 $("ep-save").onclick = async () => {
   const dn = $("ep-display").value.trim(), un = $("ep-user").value.trim().toLowerCase(), bio = $("ep-bio").value.trim();
   if (!/^[a-z0-9_.]{3,20}$/.test(un)) { $("ep-hint").textContent = "Username must be 3–20 chars (a–z, 0–9, _ or .)."; $("ep-hint").className = "hint bad"; return; }
-  $("ep-save").disabled = true; $("ep-hint").textContent = "Saving…";
+  $("ep-save").disabled = true; $("ep-hint").textContent = "Saving…"; $("ep-hint").className = "hint";
   try {
     let avatar_url = profile.avatar_url;
     if (editAvatarData) {
       const blob = await (await fetch(editAvatarData)).blob();
       const path = user.id + "/avatar.jpg";
-      await sb.storage.from("avatars").upload(path, blob, { upsert: true, contentType: "image/jpeg" });
-      avatar_url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?t=" + Date.now();
+      const up = await sb.storage.from("avatars").upload(path, blob, { upsert: true, contentType: "image/jpeg" });
+      if (up?.error) throw new Error(up.error.message || "Could not upload avatar.");
+      const baseUrl = up?.data?.publicUrl || sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+      avatar_url = baseUrl.startsWith("/api/media/gdrive/") ? baseUrl : `${baseUrl}?t=${Date.now()}`;
     }
-    await sb.from("profiles").upsert({ id: user.id, username: un, display_name: dn || un, bio, avatar_url });
+    const { error: dbErr } = await sb.from("profiles").upsert({ id: user.id, username: un, display_name: dn || un, bio, avatar_url });
+    if (dbErr) throw new Error(dbErr.message || "Could not save profile.");
     await resolveTargetAndLoad();
+    const { data: sessData } = await sb.auth.getSession();
+    if (sessData?.session && typeof syncCurrentAccount === "function") syncCurrentAccount(sessData.session, profile);
     $("editProfDlg").close();
   } catch (e) {
     $("ep-hint").textContent = e.message || "Could not save profile."; $("ep-hint").className = "hint bad";

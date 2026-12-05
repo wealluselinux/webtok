@@ -62,6 +62,8 @@ async function migrate() {
     "CREATE INDEX IF NOT EXISTS idx_likes_video ON likes(video_id)",
     "CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id)",
     "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id)",
+    "CREATE TABLE IF NOT EXISTS user_blocks (blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (blocker_id, blocked_id))",
+    "CREATE INDEX IF NOT EXISTS idx_ublock_blocked ON user_blocks(blocked_id)",
   ], "write");
 }
 
@@ -188,9 +190,21 @@ async function prepareRow(t, raw, uid, op) {
   if (t === "follows") {
     if (row.following_id === uid) throw new HttpError(400, "You can't follow yourself");
     if (!(await run("SELECT 1 FROM profiles WHERE id = ?", [row.following_id])).length) throw new HttpError(404, "User not found");
+    if ((await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, row.following_id])).length) {
+      throw new HttpError(403, "Unblock this user before following them");
+    }
+    if ((await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [row.following_id, uid])).length) {
+      throw new HttpError(404, "User not found");
+    }
   }
   if (t === "messages") {
     str(row.body, 1, 1000, "message");
+    if ((await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [uid, row.recipient_id])).length) {
+      throw new HttpError(403, "You blocked this user.");
+    }
+    if ((await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [row.recipient_id, uid])).length) {
+      throw new HttpError(403, "You can only message friends");
+    }
     const f = await run(`SELECT COUNT(*) n FROM follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)`, [uid, row.recipient_id, row.recipient_id, uid]);
     if (f[0].n < 2) throw new HttpError(403, "You can only message friends");
   }
@@ -198,7 +212,7 @@ async function prepareRow(t, raw, uid, op) {
     if (row.username !== undefined && !/^[a-z0-9_.]{3,20}$/.test(row.username = String(row.username).toLowerCase())) throw new HttpError(400, "Invalid username");
     if (row.display_name != null && String(row.display_name).length > 40) throw new HttpError(400, "Display name too long");
     if (row.bio != null && String(row.bio).length > 160) throw new HttpError(400, "Bio too long");
-    const isGDriveAv = /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}$/.test(String(row.avatar_url || ""));
+    const isGDriveAv = /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}(?:\?[a-zA-Z0-9_=&-]+)?$/.test(String(row.avatar_url || ""));
     if (row.avatar_url && !isGDriveAv && (!R2_PUBLIC_URL || !String(row.avatar_url).startsWith(R2_PUBLIC_URL + "/avatars/"))) throw new HttpError(400, "Invalid avatar");
     if (row.theme !== undefined) row.theme = cleanTheme(row.theme);
   }
@@ -221,6 +235,28 @@ async function runQuery(p, uid) {
     const cols = (p.columns || "*") === "*" ? T.cols : String(p.columns).split(",").map(s => s.trim()).filter(Boolean);
     if (!cols.length || !cols.every(c => T.cols.includes(c))) throw new HttpError(400, "Unknown column");
     const w = where(t, p, P.read === "own" ? P.owner : null, uid, P.read === "party");
+    const appendCond = (sqlFrag, extraArgs) => {
+      w.sql = w.sql ? `${w.sql} AND (${sqlFrag})` : ` WHERE (${sqlFrag})`;
+      w.args.push(...extraArgs);
+    };
+    if (uid) {
+      if (t === "videos") {
+        appendCond(
+          `"user_id" NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`,
+          [uid, uid]
+        );
+      } else if (t === "profiles") {
+        appendCond(
+          `"id" NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`,
+          [uid]
+        );
+      } else if (t === "comments") {
+        appendCond(
+          `"user_id" NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)`,
+          [uid, uid]
+        );
+      }
+    }
     let count = null;
     if (p.count || p.head) count = (await run(`SELECT COUNT(*) n FROM ${t}${w.sql}`, w.args))[0].n;
     if (p.head) return { data: null, count };
