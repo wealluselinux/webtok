@@ -25,6 +25,26 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);margin:10px 4px;cursor:pointer}.chk input{width:auto}
 .dots{display:flex;gap:6px;margin-bottom:16px}.dots i{flex:1;height:5px;border-radius:9px;background:var(--surface)}.dots i.on{background:var(--primary)}
 
+/* Password Manager Help Modal */
+#pw-help-modal{position:fixed;inset:0;z-index:9998;background:#0007;backdrop-filter:blur(4px);display:none;place-items:center;padding:16px}
+#pw-help-modal.on{display:grid;animation:aoFade .18s ease}
+.pm-dialog{width:min(100%,480px);max-height:90dvh;overflow:auto;background:var(--card);color:var(--text);border-radius:28px;padding:24px;box-shadow:0 18px 48px #0005}
+.pm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.pm-head h2{font-size:20px;font-weight:700;color:var(--primary)}
+.pm-close{width:36px;height:36px;border-radius:50%;border:0;background:var(--surface);color:var(--text);font-size:18px;cursor:pointer;display:grid;place-items:center}
+.pm-desc{font-size:14px;line-height:1.45;color:var(--muted);margin-bottom:12px}
+.pm-domain-box{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);padding:10px 14px;border-radius:18px;margin-bottom:14px}
+.pm-domain-box code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:700;color:var(--text);word-break:break-all}
+.pm-copy{padding:8px 14px;border-radius:999px;border:0;background:var(--primary);color:var(--on);font:inherit;font-size:13px;font-weight:700;cursor:pointer;flex-shrink:0}
+.pm-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.pm-tab{padding:8px 12px;border-radius:999px;border:0;background:var(--surface);color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.pm-tab.on{background:var(--primary);color:var(--on)}
+.pm-panel{display:none;background:var(--surface);border-radius:20px;padding:14px 16px;font-size:14px;line-height:1.5}
+.pm-panel.on{display:block}
+.pm-panel ol{padding-left:18px;display:grid;gap:6px}
+.pm-panel code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--card);padding:2px 6px;border-radius:6px}
+.pm-tip{margin-top:12px;padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--primary) 12%,var(--surface));font-size:13px;line-height:1.45;color:var(--text)}
+
 /* Full-screen Sign-in / Success Overlay */
 #auth-overlay{position:fixed;inset:0;z-index:9999;background:var(--bg);color:var(--text);display:none;place-items:center;padding:24px;text-align:center}
 #auth-overlay.on{display:grid;animation:aoFade .2s ease}
@@ -50,7 +70,10 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  <label>Password</label><input id="li-pass" type="password" autocomplete="current-password">
  <label class="chk"><input type="checkbox" class="showpw" data-t="li-pass"> Show password</label>
  <div class="hint" id="h-in"></div>
- <div style="margin:2px 4px 6px"><a class="link" href="/forgot">Forgot password?</a></div>
+ <div style="margin:2px 4px 6px;display:flex;flex-direction:column;align-items:flex-start;gap:2px">
+  <a class="link" href="/forgot">Forgot password?</a>
+  <button type="button" class="link" id="open-pw-help">Password not autofilling?</button>
+ </div>
  <div class="row"><button class="btn" id="to-up">Create account</button><button class="btn p" id="do-in">Sign in</button></div>
 </section>
 
@@ -84,6 +107,60 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
 </section>
 <p style="text-align:center;font-size:12px;color:var(--muted);margin-top:16px"><a href="/terms" style="color:inherit">Terms</a> · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/support" style="color:inherit">Support</a></p>
 </main>
+
+<div id="pw-help-modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+  <div class="pm-dialog">
+    <div class="pm-head">
+      <h2 id="pm-title">Find your saved password</h2>
+      <button type="button" class="pm-close" id="pm-close" aria-label="Close">✕</button>
+    </div>
+    <p class="pm-desc">Web Tok moved to a new web address, so your browser won't autofill your old login here yet. You can grab your saved password directly from your password manager by searching for the old site:</p>
+    <div class="pm-domain-box">
+      <code id="pm-old-domain">webtok.onrender.com</code>
+      <button type="button" class="pm-copy" id="pm-copy-btn">Copy</button>
+    </div>
+    <div class="pm-tabs" role="tablist">
+      <button type="button" class="pm-tab on" data-pm="chrome">Chrome / Edge</button>
+      <button type="button" class="pm-tab" data-pm="firefox">Firefox</button>
+      <button type="button" class="pm-tab" data-pm="safari">iPhone / Safari</button>
+      <button type="button" class="pm-tab" data-pm="android">Android</button>
+    </div>
+    <div class="pm-panel on" data-pm-panel="chrome">
+      <ol>
+        <li>Open browser <b>Settings → Autofill and passwords → Google Password Manager</b> (or visit <code>passwords.google.com</code>).</li>
+        <li>Search for <code>webtok.onrender.com</code>.</li>
+        <li>Click the entry, unlock with your device PIN/fingerprint if asked, and click the <b>eye icon</b> or <b>Copy password</b>.</li>
+      </ol>
+    </div>
+    <div class="pm-panel" data-pm-panel="firefox">
+      <ol>
+        <li>Open the menu <b>☰ → Passwords</b> (or type <code>about:logins</code> in the address bar).</li>
+        <li>Search for <code>webtok.onrender.com</code>.</li>
+        <li>Click <b>Copy</b> next to your password (and email if needed).</li>
+      </ol>
+    </div>
+    <div class="pm-panel" data-pm-panel="safari">
+      <ol>
+        <li>Open the <b>Passwords</b> app (or <b>Settings → Passwords</b> on older iOS / <b>Safari → Settings → Passwords</b> on Mac).</li>
+        <li>Unlock with Face ID, Touch ID, or your passcode and search <code>webtok.onrender.com</code>.</li>
+        <li>Tap your password and choose <b>Copy Password</b>.</li>
+      </ol>
+    </div>
+    <div class="pm-panel" data-pm-panel="android">
+      <ol>
+        <li>Open phone <b>Settings → Google → All services → Autofill → Google Password Manager</b> (or visit <code>passwords.google.com</code>).</li>
+        <li>Search for <code>webtok.onrender.com</code>.</li>
+        <li>Tap the saved login, verify your screen lock, and tap the <b>Copy</b> button next to the password.</li>
+      </ol>
+    </div>
+    <div class="pm-tip">
+      <b>Port it to the new site:</b> Paste your email and password here and click <b>Sign in</b>. When your browser asks to <b>Save password</b>, click <b>Save</b> so autofill works automatically next time.
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button type="button" class="btn p" id="pm-done">Got it</button>
+    </div>
+  </div>
+</div>
 
 <div id="auth-overlay" role="status" aria-live="polite">
   <div class="ao-box">
@@ -169,6 +246,31 @@ function say(id,msg,cls){const e=$(id);e.textContent=msg;e.className="hint "+(cl
 document.querySelectorAll("[data-back]").forEach(b=>b.onclick=()=>go(FLOW[FLOW.indexOf(cur)-1]));
 $("to-up").onclick=()=>go("email"); $("to-in").onclick=()=>go("in");
 if(qs.get("email")) $("li-email").value=qs.get("email");
+
+/* password manager help modal */
+const pmModal=$("pw-help-modal");
+const closePmModal=()=>pmModal.classList.remove("on");
+$("open-pw-help").onclick=()=>pmModal.classList.add("on");
+$("pm-close").onclick=closePmModal;
+$("pm-done").onclick=closePmModal;
+pmModal.onclick=e=>{if(e.target===pmModal) closePmModal();};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&pmModal.classList.contains("on")) closePmModal();});
+document.querySelectorAll(".pm-tab").forEach(btn=>btn.onclick=()=>{
+  const k=btn.dataset.pm;
+  document.querySelectorAll(".pm-tab").forEach(b=>b.classList.toggle("on",b===btn));
+  document.querySelectorAll(".pm-panel").forEach(p=>p.classList.toggle("on",p.dataset.pmPanel===k));
+});
+$("pm-copy-btn").onclick=async()=>{
+  const txt=$("pm-old-domain").textContent.trim();
+  try{
+    await navigator.clipboard.writeText(txt);
+    $("pm-copy-btn").textContent="Copied!";
+    setTimeout(()=>{$("pm-copy-btn").textContent="Copy";},1800);
+  }catch{
+    const r=document.createRange(); r.selectNodeContents($("pm-old-domain"));
+    const s=getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+};
 
 /* sign in */
 $("do-in").onclick=async()=>{
