@@ -48,3 +48,10 @@ $("ep-save").onclick = async () => {
     $("ep-hint").textContent = e.message || "Could not save profile."; $("ep-hint").className = "hint bad";
   } finally { $("ep-save").disabled = false; }
 };
+
+if (typeof document !== "undefined" && !document.querySelector('script[src*="/js/google-link-settings.js"]')) {
+  const gs = document.createElement("script");
+  gs.src = "/js/google-link-settings.js";
+  gs.defer = true;
+  document.body.appendChild(gs);
+}

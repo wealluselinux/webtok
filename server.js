@@ -66,6 +66,7 @@ async function migrate() {
     "CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id)",
     "CREATE TABLE IF NOT EXISTS user_blocks (blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (blocker_id, blocked_id))",
     "CREATE INDEX IF NOT EXISTS idx_ublock_blocked ON user_blocks(blocked_id)",
+    "CREATE TABLE IF NOT EXISTS google_links (user_id TEXT PRIMARY KEY, google_sub TEXT NOT NULL UNIQUE, google_email TEXT NOT NULL, google_name TEXT, linked_at TEXT NOT NULL)",
   ], "write");
 }
 
@@ -474,8 +475,19 @@ async function verifyGoogleIdToken(idToken) {
 app.post("/api/auth/google", limit(20, 600000), wrap(async req => {
   const { credential, username, display_name } = req.body || {};
   const g = await verifyGoogleIdToken(credential);
-  const existing = (await run("SELECT * FROM users WHERE email = ?", [g.email]))[0];
+  let existing = null;
+  const linkedRow = (await run("SELECT user_id FROM google_links WHERE google_sub = ?", [g.sub]))[0];
+  if (linkedRow) {
+    existing = (await run("SELECT * FROM users WHERE id = ?", [linkedRow.user_id]))[0] || null;
+  }
+  if (!existing) {
+    existing = (await run("SELECT * FROM users WHERE email = ?", [g.email]))[0] || null;
+  }
   if (existing) {
+    await db.execute({
+      sql: "INSERT INTO google_links (user_id, google_sub, google_email, google_name, linked_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET google_sub = excluded.google_sub, google_email = excluded.google_email, google_name = excluded.google_name, linked_at = excluded.linked_at",
+      args: [existing.id, g.sub, g.email, g.name || null, nowIso()]
+    }).catch(() => {});
     if (app.locals.forgetUser) app.locals.forgetUser(existing.id);
     if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(existing.id, req, false);
     const prof = (await run("SELECT username, display_name, avatar_url FROM profiles WHERE id = ?", [existing.id]))[0] || null;
@@ -502,11 +514,57 @@ app.post("/api/auth/google", limit(20, 600000), wrap(async req => {
   await db.batch([
     { sql: "INSERT INTO users (id, email, encrypted_password, raw_user_meta_data, created_at) VALUES (?,?,?,?,?)", args: [id, g.email, randomHash, JSON.stringify(meta), ts] },
     { sql: "INSERT INTO profiles (id, username, display_name, bio, avatar_url, theme, created_at) VALUES (?,?,?,?,NULL,'{}',?)", args: [id, uname, dname || null, "", ts] },
+    { sql: "INSERT INTO google_links (user_id, google_sub, google_email, google_name, linked_at) VALUES (?,?,?,?,?)", args: [id, g.sub, g.email, g.name || null, ts] },
   ], "write");
   if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(id, req, true);
   const u = { id, email: g.email, raw_user_meta_data: JSON.stringify(meta) };
   const session = makeSession(u);
   return { data: { user: session.user, session, profile: { username: uname, display_name: dname || null, avatar_url: null }, isNew: true }, error: null };
+}));
+
+app.get("/api/account/google", wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  let row = (await run("SELECT google_email, google_name, linked_at FROM google_links WHERE user_id = ?", [uid]))[0];
+  if (!row) {
+    const u = (await run("SELECT email, raw_user_meta_data, created_at FROM users WHERE id = ?", [uid]))[0];
+    const meta = safeJson(u?.raw_user_meta_data, {});
+    if (meta && meta.google_sub && u?.email) {
+      await db.execute({
+        sql: "INSERT OR IGNORE INTO google_links (user_id, google_sub, google_email, google_name, linked_at) VALUES (?,?,?,?,?)",
+        args: [uid, String(meta.google_sub), u.email, meta.display_name || null, u.created_at || nowIso()]
+      }).catch(() => {});
+      row = { google_email: u.email, google_name: meta.display_name || null, linked_at: u.created_at || null };
+    }
+  }
+  if (!row) return { data: { linked: false, email: null, name: null, linked_at: null }, error: null };
+  return { data: { linked: true, email: row.google_email, name: row.google_name || null, linked_at: row.linked_at || null }, error: null };
+}));
+
+app.post("/api/account/google/link", limit(15, 600000), wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  const g = await verifyGoogleIdToken(req.body?.credential);
+  const other = (await run("SELECT user_id FROM google_links WHERE google_sub = ? AND user_id != ?", [g.sub, uid]))[0];
+  if (other) throw new HttpError(409, "That Google account is already linked to another Web Tok account.");
+  const ts = nowIso();
+  await db.execute({
+    sql: "INSERT INTO google_links (user_id, google_sub, google_email, google_name, linked_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET google_sub = excluded.google_sub, google_email = excluded.google_email, google_name = excluded.google_name, linked_at = excluded.linked_at",
+    args: [uid, g.sub, g.email, g.name || null, ts]
+  });
+  return { data: { linked: true, email: g.email, name: g.name || null, linked_at: ts }, error: null };
+}));
+
+app.post("/api/account/google/unlink", limit(15, 600000), wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  await db.execute({ sql: "DELETE FROM google_links WHERE user_id = ?", args: [uid] });
+  const u = (await run("SELECT raw_user_meta_data FROM users WHERE id = ?", [uid]))[0];
+  if (u) {
+    const meta = safeJson(u.raw_user_meta_data, {});
+    if (meta && meta.google_sub) {
+      delete meta.google_sub;
+      await db.execute({ sql: "UPDATE users SET raw_user_meta_data = ? WHERE id = ?", args: [JSON.stringify(meta), uid] }).catch(() => {});
+    }
+  }
+  return { data: { linked: false }, error: null };
 }));
 
 app.post("/api/db", wrap(async req => { const r = await runQuery(req.body || {}, uidFrom(req)); return { error: null, count: null, ...r }; }));
@@ -545,7 +603,7 @@ app.post("/api/rpc/:fn", wrap(async req => {
     stmts.push(...[["likes", "user_id"], ["comments", "user_id"], ["video_views", "user_id"], ["videos", "user_id"], ["follows", "follower_id"], ["follows", "following_id"], ["messages", "sender_id"], ["messages", "recipient_id"], ["profiles", "id"], ["users", "id"]]
       .map(([t, c]) => ({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] })));
     await db.batch(stmts, "write");
-    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"]]) {
+    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"], ["google_links", "user_id"]]) {
       await db.execute({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] }).catch(() => {});
     }
     await removeFromR2(keys);
