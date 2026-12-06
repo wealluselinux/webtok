@@ -30,6 +30,16 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
 .or-sep::before,.or-sep::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--muted) 30%,transparent)}
 .g-btn-slot{display:flex;justify-content:center;min-height:44px}
 .g-email-pill{display:inline-flex;align-items:center;gap:8px;background:var(--surface);color:var(--text);padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;margin:2px 0 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tt-launch-wrap{display:flex;justify-content:center;margin-top:10px}
+.tt-launch-btn{width:min(100%,320px);padding:11px 18px;border-radius:999px;border:1.5px solid color-mix(in srgb,var(--primary) 35%,transparent);background:var(--surface);color:var(--text);font:inherit;font-size:14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .12s,border-color .15s}
+.tt-launch-btn:hover{border-color:var(--primary)}
+.tt-launch-btn .ms{font-family:"Material Symbols Outlined";font-size:19px;color:var(--primary)}
+.tt-preview{display:flex;align-items:center;gap:12px;background:var(--surface);padding:12px 14px;border-radius:20px;margin:10px 0 6px}
+.tt-pav{width:54px;height:54px;border-radius:50%;background:var(--card) center/cover;flex-shrink:0;display:grid;place-items:center;font-size:22px}
+.tt-pmeta{min-width:0;flex:1}
+.tt-pname{font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tt-pbio{font-size:12px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tt-pbadge{display:inline-block;margin-top:5px;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--primary) 16%,var(--card));color:var(--primary)}
 
 /* Password Manager Help Modal */
 #pw-help-modal{position:fixed;inset:0;z-index:9998;background:#0007;backdrop-filter:blur(4px);display:none;place-items:center;padding:16px}
@@ -82,6 +92,7 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  </div>
  <div class="row"><button class="btn" id="to-up">Create account</button><button class="btn p" id="do-in">Sign in</button></div>
  <div id="google-btn-wrap" style="display:none"><div class="or-sep">or</div><div class="g-btn-slot" id="g-signin-btn"></div></div>
+ <div class="tt-launch-wrap"><button type="button" class="tt-launch-btn" data-open-tt><span class="ms">music_note</span>Transfer from TikTok</button></div>
 </section>
 
 <section class="step" id="s-email">
@@ -89,6 +100,7 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  <div class="hint" id="h-email"></div>
  <div class="row"><button class="btn" id="to-in">I have an account</button><button class="btn p" id="n-email">Next</button></div>
  <div id="google-btn-wrap-up" style="display:none"><div class="or-sep">or</div><div class="g-btn-slot" id="g-signup-btn"></div></div>
+ <div class="tt-launch-wrap"><button type="button" class="tt-launch-btn" data-open-tt><span class="ms">music_note</span>Transfer from TikTok</button></div>
 </section>
 
 <section class="step" id="s-username">
@@ -121,6 +133,40 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  <label>Display name</label><input id="g-dname" maxlength="40" placeholder="Optional">
  <p style="font-size:12px;color:var(--muted);margin:10px 4px 0;line-height:1.4">By clicking <b>Create account</b>, you agree to our <a href="/terms" target="_blank" rel="noopener" style="color:var(--primary)">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style="color:var(--primary)">Privacy Policy</a>.</p>
  <div class="row"><button class="btn" id="g-cancel">Back</button><button class="btn p" id="g-finish" disabled>Create account</button></div>
+</section>
+
+<section class="step" id="s-tiktok">
+ <label>TikTok username</label>
+ <div style="display:flex;gap:8px;align-items:center">
+  <input id="tt-handle" autocomplete="off" placeholder="@username or tiktok.com/@username" style="flex:1">
+  <button type="button" class="btn p" id="tt-lookup" style="padding:14px 18px;flex-shrink:0">Find</button>
+ </div>
+ <div class="hint" id="h-tt-find">We'll pull your display name, username, profile picture, bio, and recent public videos.</div>
+
+ <div id="tt-form" style="display:none">
+  <div class="tt-preview">
+   <div class="tt-pav" id="tt-pav">🎵</div>
+   <div class="tt-pmeta">
+    <div class="tt-pname" id="tt-pname"></div>
+    <div class="tt-pbio" id="tt-pbio"></div>
+    <span class="tt-pbadge" id="tt-vcount"></span>
+   </div>
+  </div>
+  <label class="chk" id="tt-vchk-wrap"><input type="checkbox" id="tt-inc-vids" checked> <span id="tt-vchk-lbl">Transfer videos to my Web Tok profile</span></label>
+  <label>Web Tok username</label><input id="tt-user" autocomplete="off" maxlength="20" placeholder="3–20 letters, numbers, _ or .">
+  <div class="hint" id="h-tt-user"></div>
+  <label>Email</label><input id="tt-email" type="email" autocomplete="email" placeholder="you@example.com">
+  <label>Password</label><input id="tt-pw" type="password" autocomplete="new-password">
+  <label>Confirm password</label><input id="tt-pw2" type="password" autocomplete="new-password">
+  <label class="chk"><input type="checkbox" class="showpw" data-t="tt-pw,tt-pw2"> Show password</label>
+  <ul class="rules" id="tt-rules"></ul>
+  <div class="hint" id="h-tt-submit"></div>
+  <p style="font-size:12px;color:var(--muted);margin:8px 4px 0;line-height:1.4">By clicking <b>Create &amp; transfer</b>, you agree to our <a href="/terms" target="_blank" rel="noopener" style="color:var(--primary)">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style="color:var(--primary)">Privacy Policy</a>.</p>
+ </div>
+ <div class="row">
+  <button type="button" class="btn" id="tt-back">Back</button>
+  <button type="button" class="btn p" id="tt-go" style="display:none" disabled>Create &amp; transfer</button>
+ </div>
 </section>
 <p style="text-align:center;font-size:12px;color:var(--muted);margin-top:16px"><a href="/terms" style="color:inherit">Terms</a> · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/support" style="color:inherit">Support</a></p>
 </main>
@@ -199,7 +245,7 @@ const qs=new URLSearchParams(location.search);
 const isAddMode=qs.get("add")==="1";
 const rawNext=qs.get("next")||"";
 const nextUrl=(rawNext.startsWith("/")&&!rawNext.startsWith("//"))?rawNext:"";
-const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password",guser:"Finish signing up with Google"};
+const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password",guser:"Finish signing up with Google",tiktok:"Transfer from TikTok"};
 let d={}, avatar=null, cur="in";
 
 function showAuthLoading(title, sub){
@@ -395,6 +441,131 @@ function initGoogleSignIn(){
   tryInit(40);
 }
 initGoogleSignIn();
+
+/* Transfer from TikTok */
+let ttData=null, ttUserOk=false, ttPwOk=false, ttTimer=null, ttSeq=0;
+function updateTtSubmitBtn(){
+  const em=$("tt-email").value.trim().toLowerCase();
+  const emOk=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em);
+  $("tt-go").disabled=!(ttData&&ttUserOk&&ttPwOk&&emOk);
+}
+function checkTtUsername(){
+  const v=$("tt-user").value.trim().toLowerCase();
+  ttUserOk=false; updateTtSubmitBtn(); clearTimeout(ttTimer);
+  if(!/^[a-z0-9_.]{3,20}$/.test(v)) return say("h-tt-user","3–20 characters: a–z, 0–9, _ or .");
+  say("h-tt-user","Checking…"); const my=++ttSeq;
+  ttTimer=setTimeout(async()=>{
+    const {data,error}=await sb.rpc("username_available",{name:v}); if(my!==ttSeq) return;
+    if(error) return say("h-tt-user","Couldn't check. Try again.","bad");
+    if(data){ ttUserOk=true; say("h-tt-user","@"+v+" is available","ok"); }
+    else { ttUserOk=false; say("h-tt-user","@"+v+" is taken — pick another","bad"); }
+    updateTtSubmitBtn();
+  },300);
+}
+function checkTtPw(){
+  const p=$("tt-pw").value, un=$("tt-user").value.trim().toLowerCase(), emPart=($("tt-email").value.trim().toLowerCase().split("@")[0]||"");
+  const ttRules=[
+    ["At least 10 characters",x=>x.length>=10],
+    ["Upper and lower case",x=>/[a-z]/.test(x)&&/[A-Z]/.test(x)],
+    ["A number",x=>/\d/.test(x)],
+    ["A symbol",x=>/[^A-Za-z0-9]/.test(x)],
+    ["Not a common password",x=>!["password","123456","qwerty","letmein","welcome","admin","iloveyou","webtok"].some(w=>x.toLowerCase().includes(w))],
+    ["Doesn't contain your username or email name",x=>![un,emPart].some(w=>w&&w.length>2&&x.toLowerCase().includes(w))]
+  ];
+  let all=true;
+  $("tt-rules").innerHTML=ttRules.map(([lbl,fn])=>{const y=fn(p);all=all&&y;return`<li class="${y?"y":""}">${lbl}</li>`}).join("");
+  const m=p&&p===$("tt-pw2").value;
+  say("h-tt-submit",$("tt-pw2").value?(m?"Passwords match":"Passwords don't match"):"",m?"ok":"bad");
+  ttPwOk=!!(all&&m);
+  updateTtSubmitBtn();
+}
+document.querySelectorAll("[data-open-tt]").forEach(b=>b.onclick=()=>{
+  say("h-tt-find","We'll pull your display name, username, profile picture, bio, and recent public videos.");
+  go("tiktok");
+  $("tt-handle").focus();
+});
+$("tt-back").onclick=()=>go("in");
+$("tt-user").oninput=()=>{ checkTtUsername(); checkTtPw(); };
+$("tt-email").oninput=()=>{ checkTtPw(); updateTtSubmitBtn(); };
+$("tt-pw").oninput=$("tt-pw2").oninput=checkTtPw;
+$("tt-pw").onfocus=checkTtPw;
+$("tt-handle").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("tt-lookup").click(); } };
+
+$("tt-lookup").onclick=async()=>{
+  const raw=$("tt-handle").value.trim();
+  if(!raw) return say("h-tt-find","Enter your TikTok username first.","bad");
+  $("tt-lookup").disabled=true;
+  say("h-tt-find","Looking up @"+raw.replace(/^@+/,"")+" on TikTok…");
+  try{
+    const r=await fetch("/api/auth/tiktok-preview",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({handle:raw})
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error||!j.data){
+      return say("h-tt-find",j.error?.message||"Could not find that TikTok account.","bad");
+    }
+    ttData=j.data;
+    const pav=$("tt-pav");
+    if(ttData.avatarDataUrl){ pav.style.backgroundImage=`url(${ttData.avatarDataUrl})`; pav.textContent=""; }
+    else { pav.style.backgroundImage=""; pav.textContent="🎵"; }
+    $("tt-pname").textContent=ttData.display_name||("@"+ttData.handle);
+    $("tt-pbio").textContent=ttData.bio||"No bio on TikTok";
+    const vc=(ttData.videos||[]).length;
+    $("tt-vcount").textContent=vc?`${vc} public video${vc===1?"":"s"} ready to transfer`:"No public videos found (profile will still transfer)";
+    $("tt-vchk-wrap").style.display=vc?"":"none";
+    $("tt-inc-vids").checked=vc>0;
+    $("tt-vchk-lbl").textContent=`Transfer ${vc} video${vc===1?"":"s"} to my Web Tok profile`;
+    $("tt-user").value=ttData.suggestedUsername||"";
+    $("tt-form").style.display="";
+    $("tt-go").style.display="";
+    say("h-tt-find",`Found @${ttData.handle}! Enter an email and password to finish.`,"ok");
+    checkTtUsername();
+    checkTtPw();
+  }catch{
+    say("h-tt-find","Network error looking up TikTok. Try again.","bad");
+  }finally{
+    $("tt-lookup").disabled=false;
+  }
+};
+
+$("tt-go").onclick=async()=>{
+  if(!ttData) return;
+  $("tt-go").disabled=true;
+  say("h-tt-submit","Transferring account & videos…");
+  showAuthLoading("Transferring from TikTok…","Setting up your profile, picture, and videos");
+  try{
+    const r=await fetch("/api/auth/tiktok-transfer",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        email:$("tt-email").value.trim().toLowerCase(),
+        password:$("tt-pw").value,
+        username:$("tt-user").value.trim().toLowerCase(),
+        display_name:ttData.display_name,
+        bio:ttData.bio,
+        avatar_url:ttData.avatarUrl,
+        videos:ttData.videos||[],
+        include_videos:$("tt-inc-vids").checked
+      })
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error||!j.data?.session){
+      hideAuthOverlay();
+      $("tt-go").disabled=false;
+      return say("h-tt-submit",j.error?.message||"Could not transfer account.","bad");
+    }
+    done=true;
+    try{ localStorage.setItem("wt_session", JSON.stringify(j.data.session)); }catch{}
+    saveSavedAccount(j.data.session, j.data.profile);
+    showSuccessAndRedirect(nextUrl||"/profile");
+  }catch{
+    hideAuthOverlay();
+    $("tt-go").disabled=false;
+    say("h-tt-submit","Network error. Try again.","bad");
+  }
+};
 
 /* sign in */
 $("do-in").onclick=async()=>{

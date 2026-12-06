@@ -11,6 +11,7 @@ const jwt = require("jsonwebtoken");
 const { createClient } = require("@libsql/client");
 const {
   isGDriveEnabled,
+  uploadToGDrive,
   deleteFromGDrive,
   deleteUserGDriveFolder,
   isRecentGDriveUploadOwner,
@@ -565,6 +566,248 @@ app.post("/api/account/google/unlink", limit(15, 600000), wrap(async req => {
     }
   }
   return { data: { linked: false }, error: null };
+}));
+
+/* ---------------- Transfer from TikTok signup ---------------- */
+const TT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+function cleanTikTokHandle(raw) {
+  let s = String(raw || "").trim();
+  const m = /tiktok\.com\/@([A-Za-z0-9._-]{1,40})/i.exec(s);
+  if (m) s = m[1];
+  s = s.replace(/^@+/, "").split(/[/?#\s]/)[0].trim();
+  return s;
+}
+
+function mapTikTokVideos(list, handle) {
+  return (Array.isArray(list) ? list : []).slice(0, 10).map(v => {
+    let play = String(v.play || v.hdplay || v.wmplay || "").trim();
+    if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+    const rawTitle = String(v.title || v.desc || "").trim();
+    const tags = [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.slice(1).toLowerCase()))].slice(0, 5);
+    return {
+      vid: String(v.video_id || v.aweme_id || v.id || ""),
+      title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${handle} TikTok`,
+      description: rawTitle.slice(0, 300),
+      hashtags: tags.length ? tags : ["tiktok", "webtok"],
+      playUrl: play
+    };
+  }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
+}
+
+async function fetchTikTokTransferData(rawHandle) {
+  const handle = cleanTikTokHandle(rawHandle);
+  if (!handle || !/^[A-Za-z0-9._-]{1,40}$/.test(handle)) {
+    throw new HttpError(400, "Enter a valid TikTok username (e.g. @username).");
+  }
+  let profile = { uniqueId: handle, nickname: "", bio: "", avatarUrl: "" };
+  let videos = [];
+
+  // 1) Profile info via TikWM
+  try {
+    const r = await fetch(`https://www.tikwm.com/api/user/info?unique_id=${encodeURIComponent(handle)}`, {
+      headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
+      signal: AbortSignal.timeout(10000)
+    });
+    const j = await r.json().catch(() => null);
+    const u = j?.data?.user;
+    if (u && (u.uniqueId || u.nickname)) {
+      profile.uniqueId = String(u.uniqueId || handle);
+      profile.nickname = String(u.nickname || "").trim().slice(0, 40);
+      profile.bio = String(u.signature || "").trim().slice(0, 160);
+      profile.avatarUrl = String(u.avatarLarger || u.avatarMedium || u.avatarThumb || "").trim();
+    }
+  } catch {}
+
+  // 2) Recent public videos via TikWM POST then GET
+  for (const usePost of [true, false]) {
+    if (videos.length) break;
+    try {
+      const r = usePost
+        ? await fetch("https://www.tikwm.com/api/user/posts", {
+            method: "POST",
+            headers: { "User-Agent": TT_UA, "Content-Type": "application/x-www-form-urlencoded", "Referer": "https://www.tikwm.com/", "Origin": "https://www.tikwm.com" },
+            body: `unique_id=${encodeURIComponent(handle)}&count=10&cursor=0`,
+            signal: AbortSignal.timeout(12000)
+          })
+        : await fetch(`https://www.tikwm.com/api/user/posts?unique_id=${encodeURIComponent(handle)}&count=10`, {
+            headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" },
+            signal: AbortSignal.timeout(12000)
+          });
+      const j = await r.json().catch(() => null);
+      const list = j?.data?.videos || j?.data?.aweme_list || [];
+      if (Array.isArray(list) && list.length) {
+        const firstAuthor = list[0]?.author;
+        if (firstAuthor) {
+          if (!profile.nickname && firstAuthor.nickname) profile.nickname = String(firstAuthor.nickname).trim().slice(0, 40);
+          if (!profile.avatarUrl && firstAuthor.avatar) profile.avatarUrl = String(firstAuthor.avatar).trim();
+          if (firstAuthor.unique_id) profile.uniqueId = String(firstAuthor.unique_id);
+        }
+        videos = mapTikTokVideos(list, handle);
+      }
+    } catch {}
+  }
+
+  // 3) Fallback: direct TikTok profile page scrape for profile info
+  if (!profile.nickname && !profile.avatarUrl) {
+    try {
+      const r = await fetch(`https://www.tiktok.com/@${encodeURIComponent(handle)}`, {
+        headers: { "User-Agent": TT_UA, "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(10000)
+      });
+      const html = await r.text();
+      const m = /<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+      if (m) {
+        const json = JSON.parse(m[1]);
+        const userDetail = json?.__DEFAULT_SCOPE__?.["webapp.user-detail"]?.userInfo?.user;
+        if (userDetail) {
+          profile.uniqueId = String(userDetail.uniqueId || handle);
+          profile.nickname = String(userDetail.nickname || "").trim().slice(0, 40);
+          profile.bio = String(userDetail.signature || "").trim().slice(0, 160);
+          profile.avatarUrl = String(userDetail.avatarLarger || userDetail.avatarMedium || userDetail.avatarThumb || "").trim();
+        }
+      }
+    } catch {}
+  }
+
+  if (!profile.nickname && !profile.avatarUrl && !videos.length) {
+    throw new HttpError(404, `Couldn't find public TikTok account @${handle}. Make sure the username is spelled right and the account is public.`);
+  }
+
+  let avatarDataUrl = "";
+  if (profile.avatarUrl && /^https?:\/\//i.test(profile.avatarUrl)) {
+    try {
+      const ar = await fetch(profile.avatarUrl, { headers: { "User-Agent": TT_UA }, signal: AbortSignal.timeout(8000) });
+      if (ar.ok) {
+        const ct = String(ar.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+        if (/^image\/(jpeg|png|webp|gif)$/i.test(ct)) {
+          const buf = Buffer.from(await ar.arrayBuffer());
+          if (buf.length > 0 && buf.length <= 2 * 1024 * 1024) {
+            avatarDataUrl = `data:${ct};base64,${buf.toString("base64")}`;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  let base = String(profile.uniqueId || handle).toLowerCase().replace(/[^a-z0-9_.]/g, "");
+  if (base.length < 3) base = (base + "user").slice(0, 12);
+  base = base.slice(0, 20);
+  let suggestedUsername = base;
+  if ((await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [suggestedUsername])).length) {
+    suggestedUsername = `${base.slice(0, 15)}${Math.floor(100 + Math.random() * 900)}`;
+  }
+
+  return {
+    handle: profile.uniqueId || handle,
+    suggestedUsername,
+    display_name: profile.nickname || profile.uniqueId || handle,
+    bio: profile.bio || "",
+    avatarUrl: profile.avatarUrl || "",
+    avatarDataUrl,
+    videos
+  };
+}
+
+app.post("/api/auth/tiktok-preview", limit(15, 600000), wrap(async req => {
+  const data = await fetchTikTokTransferData(req.body?.handle);
+  return { data, error: null };
+}));
+
+app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
+  const { email, password, username, display_name, bio, avatar_url, videos, include_videos = true } = req.body || {};
+  const em = String(email || "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em) || em.length > 120) throw new HttpError(400, "Enter a valid email.");
+  if (weakPassword(password)) throw new HttpError(400, "Password needs 10+ characters with upper and lower case, a number and a symbol.");
+  const uname = String(username || "").trim().toLowerCase();
+  if (!/^[a-z0-9_.]{3,20}$/.test(uname)) throw new HttpError(400, "Invalid username");
+  if ((await run("SELECT 1 FROM users WHERE email = ?", [em])).length) throw new HttpError(422, "User already registered");
+  if ((await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [uname])).length) throw new HttpError(422, "That username is already taken");
+
+  const id = crypto.randomUUID(), ts = nowIso();
+  const dname = String(display_name || uname).trim().slice(0, 40);
+  const cleanBio = String(bio || "").trim().slice(0, 160);
+
+  // Mirror TikTok avatar to Google Drive so it doesn't expire
+  let finalAvatarUrl = null;
+  if (avatar_url && /^https?:\/\//i.test(String(avatar_url)) && isGDriveEnabled()) {
+    try {
+      const ar = await fetch(String(avatar_url), { headers: { "User-Agent": TT_UA }, signal: AbortSignal.timeout(10000) });
+      if (ar.ok) {
+        const ct = String(ar.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+        if (/^image\/(jpeg|png|webp|gif)$/i.test(ct)) {
+          const buf = Buffer.from(await ar.arrayBuffer());
+          if (buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
+            const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+            const fileId = await uploadToGDrive(buf, `avatar.${ext}`, ct, buf.length, id);
+            finalAvatarUrl = `/api/media/gdrive/${fileId}`;
+          }
+        }
+      }
+    } catch (e) { console.warn("TikTok avatar mirror failed:", e.message); }
+  }
+
+  const meta = { username: uname, display_name: dname, bio: cleanBio };
+  await db.batch([
+    { sql: "INSERT INTO users (id, email, encrypted_password, raw_user_meta_data, created_at) VALUES (?,?,?,?,?)", args: [id, em, await bcrypt.hash(password, 10), JSON.stringify(meta), ts] },
+    { sql: "INSERT INTO profiles (id, username, display_name, bio, avatar_url, theme, created_at) VALUES (?,?,?,?,?,'{}',?)", args: [id, uname, dname || null, cleanBio, finalAvatarUrl, ts] },
+  ], "write");
+
+  const vidList = include_videos && Array.isArray(videos) ? videos.slice(0, 10) : [];
+  const insertedVideos = [];
+  for (let i = 0; i < vidList.length; i++) {
+    const v = vidList[i];
+    const playUrl = String(v?.playUrl || "").trim();
+    if (!/^https?:\/\//i.test(playUrl)) continue;
+    const vidId = crypto.randomUUID();
+    const vTitle = String(v.title || `@${uname} TikTok`).trim().slice(0, 100) || `@${uname} TikTok`;
+    const vDesc = v.description ? String(v.description).trim().slice(0, 300) : null;
+    const vTags = Array.isArray(v.hashtags) && v.hashtags.length
+      ? v.hashtags.map(t => String(t).toLowerCase().replace(/^#/, "").replace(/[^a-z0-9_]/g, "")).filter(Boolean).slice(0, 5)
+      : ["tiktok", "webtok"];
+    const vTs = new Date(Date.now() - i * 1000).toISOString();
+    try {
+      await db.execute({
+        sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, created_at) VALUES (?,?,?,?,?,?,?,?)",
+        args: [vidId, id, vTitle, vDesc, playUrl, "portrait", JSON.stringify(vTags.length ? vTags : ["tiktok"]), vTs]
+      });
+      insertedVideos.push({ id: vidId, playUrl });
+    } catch {}
+  }
+
+  // Mirror transferred TikTok videos to Google Drive in the background so links never expire
+  if (insertedVideos.length && isGDriveEnabled()) {
+    setImmediate(async () => {
+      for (const item of insertedVideos) {
+        try {
+          const vr = await fetch(item.playUrl, { headers: { "User-Agent": TT_UA }, signal: AbortSignal.timeout(30000) });
+          if (!vr.ok) continue;
+          const cl = Number(vr.headers.get("content-length") || 0);
+          if (cl > 45 * 1024 * 1024) continue;
+          const buf = Buffer.from(await vr.arrayBuffer());
+          if (!buf.length || buf.length > 45 * 1024 * 1024) continue;
+          const fileId = await uploadToGDrive(buf, `tiktok_${item.id.slice(0, 8)}.mp4`, "video/mp4", buf.length, id);
+          await db.execute({
+            sql: "UPDATE videos SET video_url = ?, storage_path = ? WHERE id = ?",
+            args: [`/api/media/gdrive/${fileId}`, `gdrive:${fileId}`, item.id]
+          });
+        } catch {}
+      }
+    });
+  }
+
+  if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(id, req, true);
+  const u = { id, email: em, raw_user_meta_data: JSON.stringify(meta) };
+  const session = makeSession(u);
+  return {
+    data: {
+      user: session.user,
+      session,
+      profile: { username: uname, display_name: dname || null, avatar_url: finalAvatarUrl },
+      importedVideos: insertedVideos.length
+    },
+    error: null
+  };
 }));
 
 app.post("/api/db", wrap(async req => { const r = await runQuery(req.body || {}, uidFrom(req)); return { error: null, count: null, ...r }; }));
