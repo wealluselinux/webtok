@@ -40,6 +40,15 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
 .tt-pname{font-size:15px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tt-pbio{font-size:12px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tt-pbadge{display:inline-block;margin-top:5px;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--primary) 16%,var(--card));color:var(--primary)}
+.tt-verify-box{background:var(--surface);border-radius:20px;padding:14px 16px;margin:10px 0 8px}
+.tt-verify-box h4{font-size:14px;font-weight:700;color:var(--primary);margin-bottom:4px}
+.tt-verify-box p{font-size:12.5px;line-height:1.45;color:var(--muted);margin-bottom:10px}
+.tt-code-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);padding:8px 12px;border-radius:14px;margin-bottom:10px}
+.tt-code-row code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:700;letter-spacing:.6px;color:var(--text)}
+.tt-verified-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--ok) 18%,var(--surface));color:var(--ok);font-size:13px;font-weight:700;margin:6px 0}
+.tt-vid-guide{background:color-mix(in srgb,var(--primary) 11%,var(--surface));border-radius:18px;padding:12px 14px;margin:10px 0;font-size:12.5px;line-height:1.45;color:var(--text)}
+.tt-vid-guide b{color:var(--primary)}
+.tt-vid-guide ol{padding-left:18px;margin-top:6px;display:grid;gap:4px}
 
 /* Password Manager Help Modal */
 #pw-help-modal{position:fixed;inset:0;z-index:9998;background:#0007;backdrop-filter:blur(4px);display:none;place-items:center;padding:16px}
@@ -141,18 +150,44 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
   <input id="tt-handle" autocomplete="off" placeholder="@username or tiktok.com/@username" style="flex:1">
   <button type="button" class="btn p" id="tt-lookup" style="padding:14px 18px;flex-shrink:0">Find</button>
  </div>
- <div class="hint" id="h-tt-find">We'll pull your display name, username, profile picture, bio, and recent public videos.</div>
+ <div class="hint" id="h-tt-find">We'll pull your display name, username, profile picture, and bio from TikTok.</div>
 
- <div id="tt-form" style="display:none">
+ <div id="tt-preview-wrap" style="display:none">
   <div class="tt-preview">
    <div class="tt-pav" id="tt-pav">🎵</div>
    <div class="tt-pmeta">
     <div class="tt-pname" id="tt-pname"></div>
     <div class="tt-pbio" id="tt-pbio"></div>
-    <span class="tt-pbadge" id="tt-vcount"></span>
+    <span class="tt-pbadge" id="tt-handle-badge"></span>
    </div>
   </div>
-  <label class="chk" id="tt-vchk-wrap"><input type="checkbox" id="tt-inc-vids" checked> <span id="tt-vchk-lbl">Transfer videos to my Web Tok profile</span></label>
+
+  <div class="tt-verify-box" id="tt-verify-box">
+   <h4>Verify this is your TikTok</h4>
+   <p>Add this temporary code anywhere in your TikTok bio, save your bio on TikTok, then tap <b>Verify</b>. We'll remove the code from your Web Tok bio automatically and you can delete it from TikTok right after.</p>
+   <div class="tt-code-row">
+    <code id="tt-vcode">WT-000000</code>
+    <button type="button" class="pm-copy" id="tt-copy-code">Copy</button>
+   </div>
+   <button type="button" class="btn p" id="tt-verify-btn" style="width:100%;padding:12px 18px">Verify my TikTok</button>
+   <div class="hint" id="h-tt-verify"></div>
+  </div>
+
+  <div id="tt-verified-banner" style="display:none">
+   <span class="tt-verified-pill">✓ TikTok account verified — you can remove the code from your TikTok bio now</span>
+  </div>
+
+  <div class="tt-vid-guide">
+   <b>Want to transfer your TikTok videos too?</b>
+   <ol>
+    <li>On TikTok, open any video you want to bring over and tap <b>Share → Copy link</b>.</li>
+    <li>After creating your account here, go to <b>Upload</b>.</li>
+    <li>Paste the link into the <b>Import</b> box and click <b>Import</b>.</li>
+   </ol>
+  </div>
+ </div>
+
+ <div id="tt-form" style="display:none">
   <label>Web Tok username</label><input id="tt-user" autocomplete="off" maxlength="20" placeholder="3–20 letters, numbers, _ or .">
   <div class="hint" id="h-tt-user"></div>
   <label>Email</label><input id="tt-email" type="email" autocomplete="email" placeholder="you@example.com">
@@ -443,11 +478,11 @@ function initGoogleSignIn(){
 initGoogleSignIn();
 
 /* Transfer from TikTok */
-let ttData=null, ttUserOk=false, ttPwOk=false, ttTimer=null, ttSeq=0;
+let ttData=null, ttVerified=false, ttUserOk=false, ttPwOk=false, ttTimer=null, ttSeq=0;
 function updateTtSubmitBtn(){
   const em=$("tt-email").value.trim().toLowerCase();
   const emOk=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em);
-  $("tt-go").disabled=!(ttData&&ttUserOk&&ttPwOk&&emOk);
+  $("tt-go").disabled=!(ttData&&ttVerified&&ttUserOk&&ttPwOk&&emOk);
 }
 function checkTtUsername(){
   const v=$("tt-user").value.trim().toLowerCase();
@@ -480,7 +515,7 @@ function checkTtPw(){
   updateTtSubmitBtn();
 }
 document.querySelectorAll("[data-open-tt]").forEach(b=>b.onclick=()=>{
-  say("h-tt-find","We'll pull your display name, username, profile picture, bio, and recent public videos.");
+  say("h-tt-find","We'll pull your display name, username, profile picture, and bio from TikTok.");
   go("tiktok");
   $("tt-handle").focus();
 });
@@ -491,10 +526,28 @@ $("tt-pw").oninput=$("tt-pw2").oninput=checkTtPw;
 $("tt-pw").onfocus=checkTtPw;
 $("tt-handle").onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("tt-lookup").click(); } };
 
+$("tt-copy-code").onclick=async()=>{
+  const txt=$("tt-vcode").textContent.trim();
+  try{
+    await navigator.clipboard.writeText(txt);
+    $("tt-copy-code").textContent="Copied!";
+    setTimeout(()=>{$("tt-copy-code").textContent="Copy";},1800);
+  }catch{
+    const r=document.createRange(); r.selectNodeContents($("tt-vcode"));
+    const s=getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+};
+
 $("tt-lookup").onclick=async()=>{
   const raw=$("tt-handle").value.trim();
   if(!raw) return say("h-tt-find","Enter your TikTok username first.","bad");
   $("tt-lookup").disabled=true;
+  ttVerified=false;
+  $("tt-form").style.display="none";
+  $("tt-go").style.display="none";
+  $("tt-verified-banner").style.display="none";
+  $("tt-verify-box").style.display="";
+  say("h-tt-verify","");
   say("h-tt-find","Looking up @"+raw.replace(/^@+/,"")+" on TikTok…");
   try{
     const r=await fetch("/api/auth/tiktok-preview",{
@@ -504,6 +557,7 @@ $("tt-lookup").onclick=async()=>{
     });
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.error||!j.data){
+      $("tt-preview-wrap").style.display="none";
       return say("h-tt-find",j.error?.message||"Could not find that TikTok account.","bad");
     }
     ttData=j.data;
@@ -512,17 +566,11 @@ $("tt-lookup").onclick=async()=>{
     else { pav.style.backgroundImage=""; pav.textContent="🎵"; }
     $("tt-pname").textContent=ttData.display_name||("@"+ttData.handle);
     $("tt-pbio").textContent=ttData.bio||"No bio on TikTok";
-    const vc=(ttData.videos||[]).length;
-    $("tt-vcount").textContent=vc?`${vc} public video${vc===1?"":"s"} ready to transfer`:"No public videos found (profile will still transfer)";
-    $("tt-vchk-wrap").style.display=vc?"":"none";
-    $("tt-inc-vids").checked=vc>0;
-    $("tt-vchk-lbl").textContent=`Transfer ${vc} video${vc===1?"":"s"} to my Web Tok profile`;
+    $("tt-handle-badge").textContent="@"+ttData.handle;
+    $("tt-vcode").textContent=ttData.verifyCode||"";
     $("tt-user").value=ttData.suggestedUsername||"";
-    $("tt-form").style.display="";
-    $("tt-go").style.display="";
-    say("h-tt-find",`Found @${ttData.handle}! Enter an email and password to finish.`,"ok");
-    checkTtUsername();
-    checkTtPw();
+    $("tt-preview-wrap").style.display="";
+    say("h-tt-find",`Found @${ttData.handle}! Verify it's yours below to continue.`,"ok");
   }catch{
     say("h-tt-find","Network error looking up TikTok. Try again.","bad");
   }finally{
@@ -530,24 +578,50 @@ $("tt-lookup").onclick=async()=>{
   }
 };
 
+$("tt-verify-btn").onclick=async()=>{
+  if(!ttData?.verifyToken) return;
+  $("tt-verify-btn").disabled=true;
+  say("h-tt-verify","Checking your TikTok bio…");
+  try{
+    const r=await fetch("/api/auth/tiktok-verify",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({verifyToken:ttData.verifyToken})
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error||!j.data?.verified){
+      return say("h-tt-verify",j.error?.message||"Code not found in your TikTok bio yet.","bad");
+    }
+    ttVerified=true;
+    if(j.data.cleanBio!==undefined) $("tt-pbio").textContent=j.data.cleanBio||"No bio on TikTok";
+    $("tt-verify-box").style.display="none";
+    $("tt-verified-banner").style.display="";
+    $("tt-form").style.display="";
+    $("tt-go").style.display="";
+    checkTtUsername();
+    checkTtPw();
+    updateTtSubmitBtn();
+  }catch{
+    say("h-tt-verify","Network error checking TikTok. Try again.","bad");
+  }finally{
+    $("tt-verify-btn").disabled=false;
+  }
+};
+
 $("tt-go").onclick=async()=>{
-  if(!ttData) return;
+  if(!ttData||!ttVerified) return;
   $("tt-go").disabled=true;
-  say("h-tt-submit","Transferring account & videos…");
-  showAuthLoading("Transferring from TikTok…","Setting up your profile, picture, and videos");
+  say("h-tt-submit","Creating & transferring account…");
+  showAuthLoading("Transferring from TikTok…","Setting up your profile and picture");
   try{
     const r=await fetch("/api/auth/tiktok-transfer",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
+        verifyToken:ttData.verifyToken,
         email:$("tt-email").value.trim().toLowerCase(),
         password:$("tt-pw").value,
-        username:$("tt-user").value.trim().toLowerCase(),
-        display_name:ttData.display_name,
-        bio:ttData.bio,
-        avatar_url:ttData.avatarUrl,
-        videos:ttData.videos||[],
-        include_videos:$("tt-inc-vids").checked
+        username:$("tt-user").value.trim().toLowerCase()
       })
     });
     const j=await r.json().catch(()=>({}));
