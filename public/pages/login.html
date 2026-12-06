@@ -101,7 +101,7 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  </div>
  <div class="row"><button class="btn" id="to-up">Create account</button><button class="btn p" id="do-in">Sign in</button></div>
  <div id="google-btn-wrap" style="display:none"><div class="or-sep">or</div><div class="g-btn-slot" id="g-signin-btn"></div></div>
- <div class="tt-launch-wrap"><button type="button" class="tt-launch-btn" data-open-tt><span class="ms">music_note</span>Transfer from TikTok</button></div>
+ <div class="tt-launch-wrap"><button type="button" class="tt-launch-btn" data-open-tt><span class="ms">music_note</span>Sign in / Transfer with TikTok</button></div>
 </section>
 
 <section class="step" id="s-email">
@@ -280,7 +280,7 @@ const qs=new URLSearchParams(location.search);
 const isAddMode=qs.get("add")==="1";
 const rawNext=qs.get("next")||"";
 const nextUrl=(rawNext.startsWith("/")&&!rawNext.startsWith("//"))?rawNext:"";
-const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password",guser:"Finish signing up with Google",tiktok:"Transfer from TikTok"};
+const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password",guser:"Finish signing up with Google",tiktok:"Sign in or transfer with TikTok"};
 let d={}, avatar=null, cur="in";
 
 function showAuthLoading(title, sub){
@@ -566,11 +566,15 @@ $("tt-lookup").onclick=async()=>{
     else { pav.style.backgroundImage=""; pav.textContent="🎵"; }
     $("tt-pname").textContent=ttData.display_name||("@"+ttData.handle);
     $("tt-pbio").textContent=ttData.bio||"No bio on TikTok";
-    $("tt-handle-badge").textContent="@"+ttData.handle;
+    const isLogin=ttData.mode==="login";
+    $("tt-handle-badge").textContent=isLogin?`Linked to @${ttData.linkedUsername||ttData.handle}`:("@"+ttData.handle);
     $("tt-vcode").textContent=ttData.verifyCode||"";
+    $("tt-verify-btn").textContent=isLogin?"Verify & sign in":"Verify my TikTok";
+    const vg=document.querySelector(".tt-vid-guide");
+    if(vg) vg.style.display=isLogin?"none":"";
     $("tt-user").value=ttData.suggestedUsername||"";
     $("tt-preview-wrap").style.display="";
-    say("h-tt-find",`Found @${ttData.handle}! Verify it's yours below to continue.`,"ok");
+    say("h-tt-find",isLogin?`Found linked Web Tok account for @${ttData.handle}! Verify the code in your TikTok bio to sign in.`:`Found @${ttData.handle}! Verify it's yours below to continue.`,"ok");
   }catch{
     say("h-tt-find","Network error looking up TikTok. Try again.","bad");
   }finally{
@@ -591,6 +595,13 @@ $("tt-verify-btn").onclick=async()=>{
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.error||!j.data?.verified){
       return say("h-tt-verify",j.error?.message||"Code not found in your TikTok bio yet.","bad");
+    }
+    if(j.data.mode==="login"&&j.data.session){
+      done=true;
+      showAuthLoading("TikTok verified!","Signing you in…");
+      try{ localStorage.setItem("wt_session", JSON.stringify(j.data.session)); }catch{}
+      saveSavedAccount(j.data.session, j.data.profile);
+      return showSuccessAndRedirect(nextUrl||(isAddMode?"/profile":"/"));
     }
     ttVerified=true;
     if(j.data.cleanBio!==undefined) $("tt-pbio").textContent=j.data.cleanBio||"No bio on TikTok";

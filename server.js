@@ -68,6 +68,7 @@ async function migrate() {
     "CREATE TABLE IF NOT EXISTS user_blocks (blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (blocker_id, blocked_id))",
     "CREATE INDEX IF NOT EXISTS idx_ublock_blocked ON user_blocks(blocked_id)",
     "CREATE TABLE IF NOT EXISTS google_links (user_id TEXT PRIMARY KEY, google_sub TEXT NOT NULL UNIQUE, google_email TEXT NOT NULL, google_name TEXT, linked_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS tiktok_links (user_id TEXT PRIMARY KEY, tiktok_handle TEXT NOT NULL UNIQUE, tiktok_nickname TEXT, linked_at TEXT NOT NULL)",
   ], "write");
 }
 
@@ -568,9 +569,9 @@ app.post("/api/account/google/unlink", limit(15, 600000), wrap(async req => {
   return { data: { linked: false }, error: null };
 }));
 
-/* ---------------- Transfer from TikTok signup ---------------- */
+/* ---------------- TikTok Transfer, Login & Account Linking ---------------- */
 const TT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-const ttVerifications = new Map(); // token -> { handle, code, verified, exp, bio, display_name, avatarUrl }
+const ttVerifications = new Map(); // token -> { purpose, handle, code, verified, exp, bio, display_name, avatarUrl, linkedUserId, targetUid }
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of ttVerifications) if (v.exp <= now) ttVerifications.delete(k);
@@ -654,27 +655,44 @@ async function fetchTikTokTransferData(rawHandle) {
     } catch {}
   }
 
-  let base = String(profile.uniqueId || handle).toLowerCase().replace(/[^a-z0-9_.]/g, "");
+  const lowerHandle = String(profile.uniqueId || handle).toLowerCase();
+  const linkedRow = (await run("SELECT user_id FROM tiktok_links WHERE lower(tiktok_handle) = ?", [lowerHandle]))[0];
+  let linkedUserId = null;
+  let linkedUsername = null;
+  if (linkedRow) {
+    const existingU = (await run("SELECT u.id, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [linkedRow.user_id]))[0];
+    if (existingU) {
+      linkedUserId = existingU.id;
+      linkedUsername = existingU.username || null;
+    }
+  }
+
+  let base = lowerHandle.replace(/[^a-z0-9_.]/g, "");
   if (base.length < 3) base = (base + "user").slice(0, 12);
   base = base.slice(0, 20);
   let suggestedUsername = base;
-  if ((await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [suggestedUsername])).length) {
+  if (!linkedUserId && (await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [suggestedUsername])).length) {
     suggestedUsername = `${base.slice(0, 15)}${Math.floor(100 + Math.random() * 900)}`;
   }
 
   const verifyToken = crypto.randomBytes(20).toString("hex");
   const verifyCode = "WT-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+  const mode = linkedUserId ? "login" : "transfer";
   ttVerifications.set(verifyToken, {
-    handle: String(profile.uniqueId || handle).toLowerCase(),
+    purpose: mode,
+    handle: lowerHandle,
     code: verifyCode,
     verified: false,
     exp: Date.now() + 15 * 60 * 1000,
     display_name: profile.nickname || profile.uniqueId || handle,
     bio: profile.bio || "",
-    avatarUrl: profile.avatarUrl || ""
+    avatarUrl: profile.avatarUrl || "",
+    linkedUserId
   });
 
   return {
+    mode,
+    linkedUsername,
     handle: profile.uniqueId || handle,
     suggestedUsername,
     display_name: profile.nickname || profile.uniqueId || handle,
@@ -694,7 +712,7 @@ app.post("/api/auth/tiktok-preview", limit(15, 600000), wrap(async req => {
 app.post("/api/auth/tiktok-verify", limit(25, 600000), wrap(async req => {
   const token = String(req.body?.verifyToken || "").trim();
   const rec = ttVerifications.get(token);
-  if (!rec || rec.exp <= Date.now()) {
+  if (!rec || rec.exp <= Date.now() || !["login", "transfer"].includes(rec.purpose)) {
     ttVerifications.delete(token);
     throw new HttpError(400, "Verification code expired. Click Find again to get a new code.");
   }
@@ -707,19 +725,35 @@ app.post("/api/auth/tiktok-verify", limit(25, 600000), wrap(async req => {
   }
   rec.verified = true;
   rec.exp = Date.now() + 20 * 60 * 1000;
-  // Strip the temporary code from the bio so it doesn't clutter their Web Tok profile
+
+  // If this TikTok is already linked to a Web Tok account, sign them straight in without modifying their profile!
+  if (rec.purpose === "login" && rec.linkedUserId) {
+    const u = (await run("SELECT * FROM users WHERE id = ?", [rec.linkedUserId]))[0];
+    if (!u) {
+      ttVerifications.delete(token);
+      throw new HttpError(404, "Linked Web Tok account no longer exists.");
+    }
+    ttVerifications.delete(token);
+    if (app.locals.forgetUser) app.locals.forgetUser(u.id);
+    if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(u.id, req, false);
+    const prof = (await run("SELECT username, display_name, avatar_url FROM profiles WHERE id = ?", [u.id]))[0] || null;
+    const session = makeSession(u);
+    return { data: { verified: true, mode: "login", user: session.user, session, profile: prof }, error: null };
+  }
+
+  // Transfer mode: strip temporary code from bio for the new Web Tok profile
   const cleanBio = liveBio.replace(new RegExp(rec.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "").replace(/\s{2,}/g, " ").trim().slice(0, 160);
   rec.bio = cleanBio;
   if (fresh?.nickname) rec.display_name = fresh.nickname;
   if (fresh?.avatarUrl) rec.avatarUrl = fresh.avatarUrl;
-  return { data: { verified: true, cleanBio }, error: null };
+  return { data: { verified: true, mode: "transfer", cleanBio }, error: null };
 }));
 
 app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
   const { email, password, username, verifyToken } = req.body || {};
   const tok = String(verifyToken || "").trim();
   const rec = ttVerifications.get(tok);
-  if (!rec || rec.exp <= Date.now() || !rec.verified) {
+  if (!rec || rec.exp <= Date.now() || !rec.verified || rec.purpose !== "transfer") {
     throw new HttpError(403, "Please verify your TikTok bio code first so we know this account is yours.");
   }
   const em = String(email || "").trim().toLowerCase();
@@ -734,7 +768,6 @@ app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
   const dname = String(rec.display_name || uname).trim().slice(0, 40);
   const cleanBio = String(rec.bio || "").trim().slice(0, 160);
 
-  // Mirror TikTok avatar to Google Drive so it doesn't expire
   let finalAvatarUrl = null;
   if (rec.avatarUrl && /^https?:\/\//i.test(String(rec.avatarUrl)) && isGDriveEnabled()) {
     try {
@@ -757,6 +790,7 @@ app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
   await db.batch([
     { sql: "INSERT INTO users (id, email, encrypted_password, raw_user_meta_data, created_at) VALUES (?,?,?,?,?)", args: [id, em, await bcrypt.hash(password, 10), JSON.stringify(meta), ts] },
     { sql: "INSERT INTO profiles (id, username, display_name, bio, avatar_url, theme, created_at) VALUES (?,?,?,?,?,'{}',?)", args: [id, uname, dname || null, cleanBio, finalAvatarUrl, ts] },
+    { sql: "INSERT OR IGNORE INTO tiktok_links (user_id, tiktok_handle, tiktok_nickname, linked_at) VALUES (?,?,?,?)", args: [id, rec.handle, dname || null, ts] },
   ], "write");
 
   ttVerifications.delete(tok);
@@ -771,6 +805,104 @@ app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
     },
     error: null
   };
+}));
+
+/* ---------------- Settings: Link / View / Unlink TikTok ---------------- */
+app.get("/api/account/tiktok", wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  let row = (await run("SELECT tiktok_handle, tiktok_nickname, linked_at FROM tiktok_links WHERE user_id = ?", [uid]))[0];
+  if (!row) {
+    const u = (await run("SELECT raw_user_meta_data, created_at FROM users WHERE id = ?", [uid]))[0];
+    const meta = safeJson(u?.raw_user_meta_data, {});
+    if (meta && meta.tiktok_handle) {
+      const h = String(meta.tiktok_handle).toLowerCase();
+      await db.execute({
+        sql: "INSERT OR IGNORE INTO tiktok_links (user_id, tiktok_handle, tiktok_nickname, linked_at) VALUES (?,?,?,?)",
+        args: [uid, h, meta.display_name || null, u.created_at || nowIso()]
+      }).catch(() => {});
+      row = { tiktok_handle: h, tiktok_nickname: meta.display_name || null, linked_at: u.created_at || null };
+    }
+  }
+  if (!row) return { data: { linked: false, handle: null, nickname: null, linked_at: null }, error: null };
+  return { data: { linked: true, handle: row.tiktok_handle, nickname: row.tiktok_nickname || null, linked_at: row.linked_at || null }, error: null };
+}));
+
+app.post("/api/account/tiktok/start", limit(15, 600000), wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  const handle = cleanTikTokHandle(req.body?.handle);
+  if (!handle || !/^[A-Za-z0-9._-]{1,40}$/.test(handle)) {
+    throw new HttpError(400, "Enter a valid TikTok username (e.g. @username).");
+  }
+  const profile = (await scrapeTikTokProfileDirect(handle)) || (await scrapeTikTokProfileTikwm(handle));
+  if (!profile) {
+    throw new HttpError(404, `Couldn't find public TikTok account @${handle}. Make sure it's spelled right and public.`);
+  }
+  const lowerHandle = String(profile.uniqueId || handle).toLowerCase();
+  const other = (await run("SELECT user_id FROM tiktok_links WHERE lower(tiktok_handle) = ? AND user_id != ?", [lowerHandle, uid]))[0];
+  if (other) throw new HttpError(409, "That TikTok account is already linked to another Web Tok account.");
+
+  const verifyToken = crypto.randomBytes(20).toString("hex");
+  const verifyCode = "WT-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+  ttVerifications.set(verifyToken, {
+    purpose: "link",
+    targetUid: uid,
+    handle: lowerHandle,
+    code: verifyCode,
+    verified: false,
+    exp: Date.now() + 15 * 60 * 1000,
+    display_name: profile.nickname || profile.uniqueId || handle
+  });
+  return {
+    data: {
+      handle: profile.uniqueId || handle,
+      nickname: profile.nickname || null,
+      verifyToken,
+      verifyCode
+    },
+    error: null
+  };
+}));
+
+app.post("/api/account/tiktok/verify", limit(25, 600000), wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  const token = String(req.body?.verifyToken || "").trim();
+  const rec = ttVerifications.get(token);
+  if (!rec || rec.exp <= Date.now() || rec.purpose !== "link" || rec.targetUid !== uid) {
+    ttVerifications.delete(token);
+    throw new HttpError(400, "Verification code expired. Start again to get a new code.");
+  }
+  const direct = await scrapeTikTokProfileDirect(rec.handle);
+  const fallback = (!direct || !direct.bio.toUpperCase().includes(rec.code)) ? await scrapeTikTokProfileTikwm(rec.handle) : null;
+  const fresh = (direct && direct.bio.toUpperCase().includes(rec.code)) ? direct : (fallback || direct);
+  const liveBio = String(fresh?.bio || "");
+  if (!liveBio.toUpperCase().includes(rec.code)) {
+    throw new HttpError(400, `Couldn't find "${rec.code}" in @${rec.handle}'s TikTok bio yet. Save your bio on TikTok, wait a few seconds, and try again.`);
+  }
+  const other = (await run("SELECT user_id FROM tiktok_links WHERE lower(tiktok_handle) = ? AND user_id != ?", [rec.handle, uid]))[0];
+  if (other) throw new HttpError(409, "That TikTok account is already linked to another Web Tok account.");
+
+  const ts = nowIso();
+  const nick = (fresh?.nickname || rec.display_name || null);
+  await db.execute({
+    sql: "INSERT INTO tiktok_links (user_id, tiktok_handle, tiktok_nickname, linked_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET tiktok_handle = excluded.tiktok_handle, tiktok_nickname = excluded.tiktok_nickname, linked_at = excluded.linked_at",
+    args: [uid, rec.handle, nick, ts]
+  });
+  ttVerifications.delete(token);
+  return { data: { linked: true, handle: rec.handle, nickname: nick, linked_at: ts }, error: null };
+}));
+
+app.post("/api/account/tiktok/unlink", limit(15, 600000), wrap(async req => {
+  const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+  await db.execute({ sql: "DELETE FROM tiktok_links WHERE user_id = ?", args: [uid] });
+  const u = (await run("SELECT raw_user_meta_data FROM users WHERE id = ?", [uid]))[0];
+  if (u) {
+    const meta = safeJson(u.raw_user_meta_data, {});
+    if (meta && meta.tiktok_handle) {
+      delete meta.tiktok_handle;
+      await db.execute({ sql: "UPDATE users SET raw_user_meta_data = ? WHERE id = ?", args: [JSON.stringify(meta), uid] }).catch(() => {});
+    }
+  }
+  return { data: { linked: false }, error: null };
 }));
 
 app.post("/api/db", wrap(async req => { const r = await runQuery(req.body || {}, uidFrom(req)); return { error: null, count: null, ...r }; }));
@@ -809,7 +941,7 @@ app.post("/api/rpc/:fn", wrap(async req => {
     stmts.push(...[["likes", "user_id"], ["comments", "user_id"], ["video_views", "user_id"], ["videos", "user_id"], ["follows", "follower_id"], ["follows", "following_id"], ["messages", "sender_id"], ["messages", "recipient_id"], ["profiles", "id"], ["users", "id"]]
       .map(([t, c]) => ({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] })));
     await db.batch(stmts, "write");
-    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"], ["google_links", "user_id"]]) {
+    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"], ["google_links", "user_id"], ["tiktok_links", "user_id"]]) {
       await db.execute({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] }).catch(() => {});
     }
     await removeFromR2(keys);
