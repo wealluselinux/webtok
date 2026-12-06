@@ -5,10 +5,14 @@
 <link rel="icon" href="/images/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
 <style>
-:root{--bg:#f6f1fc;--surface:#ede5f7;--card:#e2d4f4;--primary:#6750a4;--on:#fff;--text:#1d192b;--muted:#625b71;--ok:#2e7d4f;--bad:#b3261e}
-@media(prefers-color-scheme:dark){:root{--bg:#16121e;--surface:#221c2e;--card:#312842;--primary:#d0bcff;--on:#381e72;--text:#ebe3f7;--muted:#b4abc5;--ok:#8fd5a6;--bad:#ffb4ab}}
+:root{--bg:#f6f1fc;--surface:#ede5f7;--card:#e2d4f4;--primary:#6750a4;--on-primary:#fff;--on:#fff;--text:#1d192b;--muted:#625b71;--ok:#2e7d4f;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#16121e;--surface:#221c2e;--card:#312842;--primary:#d0bcff;--on-primary:#381e72;--on:#381e72;--text:#ebe3f7;--muted:#b4abc5;--ok:#8fd5a6;--bad:#ffb4ab}}
 *{box-sizing:border-box;margin:0}
 body{font-family:"Google Sans",Roboto,system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;padding:20px}
+#wp-layer{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;opacity:0;pointer-events:none;transition:opacity .35s}
+#wp-scrim{position:fixed;inset:0;z-index:-1;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .35s}
+body.has-wp #wp-layer{opacity:1}
+body.has-wp #wp-scrim{opacity:.74}
 .wrap{max-width:860px;margin:0 auto;display:grid;gap:18px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
@@ -16,13 +20,14 @@ body{font-family:"Google Sans",Roboto,system-ui,sans-serif;background:var(--bg);
 .brand h1{font-size:24px;color:var(--primary)}
 .card{background:var(--card);border-radius:28px;padding:24px;box-shadow:0 8px 30px #0002}
 .card h2{font-size:19px;color:var(--primary);margin-bottom:8px}
+.card h3{font-size:15.5px;color:var(--primary);margin-bottom:6px}
 .sub{font-size:14px;color:var(--muted);line-height:1.5;margin-bottom:14px}
 label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin:10px 4px 4px}
 input,textarea{width:100%;padding:13px 16px;border-radius:18px;border:2px solid transparent;background:var(--surface);color:var(--text);font:inherit}
 textarea{min-height:84px;resize:vertical}
 input:focus,textarea:focus{outline:0;border-color:var(--primary)}
 .btn{padding:11px 20px;border-radius:999px;border:0;font:inherit;font-size:14px;font-weight:700;cursor:pointer;background:var(--surface);color:var(--text);text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-.btn.p{background:var(--primary);color:var(--on)}
+.btn.p{background:var(--primary);color:var(--on-primary,var(--on))}
 .btn.danger{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--bad)}
 .btn:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
@@ -33,11 +38,17 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
 .pill{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;background:var(--surface)}
 .pill.ok{background:color-mix(in srgb,var(--ok) 20%,var(--surface));color:var(--ok)}
 .pill.bad{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--bad)}
-.codebox{background:var(--surface);border-radius:16px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;overflow:auto;white-space:pre;line-height:1.45;margin-top:8px}
-.app-item{background:var(--surface);border-radius:20px;padding:16px;margin-top:12px}
+.codebox{background:var(--surface);border-radius:16px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;overflow:auto;white-space:pre;line-height:1.45;margin-top:8px;color:var(--text)}
+.guide-box{background:color-mix(in srgb,var(--primary) 10%,var(--surface));border:1.5px solid color-mix(in srgb,var(--primary) 26%,transparent);border-radius:22px;padding:16px 18px;margin-top:16px}
+.guide-steps{padding-left:18px;margin:8px 0 10px;font-size:13.5px;line-height:1.55;display:grid;gap:4px}
+.preview-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--card);border-radius:16px;padding:12px 14px;margin:10px 0}
+.app-item{background:var(--surface);border-radius:20px;padding:16px;margin-top:12px;border:2px solid transparent}
+.app-item.fresh{border-color:var(--primary)}
 .hint{font-size:13px;min-height:18px;margin-top:8px;color:var(--muted)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .hidden{display:none!important}
 </style></head><body>
+<div id="wp-layer"></div>
+<div id="wp-scrim"></div>
 <div class="wrap">
   <div class="top">
     <a class="brand" href="/"><img src="/images/logo.png" alt=""><h1>Web Tok Developer Portal</h1></a>
@@ -49,6 +60,7 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
 
   <div class="card" id="loading-card"><p class="sub" style="margin:0">Loading developer status…</p></div>
 
+  <!-- Apply / Developer ToS Card -->
   <div class="card hidden" id="apply-card">
     <h2>Apply for a Web Tok Developer Account</h2>
     <p class="sub">Approved developers get access to <b>MCP API Keys</b> and <b>Sign in with Web Tok</b> (purple account chooser + embeddable button for your own websites). Applications are reviewed by the Web Tok Owner.</p>
@@ -71,6 +83,7 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
     <div class="hint" id="dev-apply-hint"></div>
   </div>
 
+  <!-- Pending Card -->
   <div class="card hidden" id="pending-card">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <h2 style="margin:0">Developer Application Pending</h2>
@@ -79,6 +92,7 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
     <p class="sub" style="margin-top:10px">Your application has been sent to the Web Tok Owner. Once approved, this page will unlock your <b>MCP API Key</b> and <b>Sign in with Web Tok</b> app credentials.</p>
   </div>
 
+  <!-- Approved Developer Dashboard -->
   <div class="hidden" id="dev-dash">
     <div class="card" style="margin-bottom:18px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -97,17 +111,37 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
 
     <div class="card">
       <h2>Sign in with Web Tok — Your Apps</h2>
-      <p class="sub">Create an app to embed the purple <b>Sign in with Web Tok</b> button on your own website. Users get a Web Tok account chooser popup and your site receives a verified user object + signed JWT token.</p>
-      <label for="app-name-in">App name</label>
+      <p class="sub">Create an app to add the purple <b>Sign in with Web Tok</b> login button and account chooser to your own website.</p>
+      <label for="app-name-in">App / Site name</label>
       <input id="app-name-in" maxlength="50" placeholder="My Cool Site">
       <label for="app-origins-in">Allowed website origins (one per line, no trailing slash)</label>
       <textarea id="app-origins-in" placeholder="https://mycoolsite.com&#10;http://localhost:3000"></textarea>
-      <div class="row"><button type="button" class="btn p" id="create-app-btn">Create App</button></div>
+      <div class="row"><button type="button" class="btn p" id="create-app-btn">Create App &amp; Get Embed Code</button></div>
       <div class="hint" id="app-hint"></div>
+
+      <!-- Always-visible How-To Embed Guide -->
+      <div class="guide-box" id="embed-guide">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0">How to add "Sign in with Web Tok" to your site</h3>
+          <button type="button" class="btn p" id="guide-copy-btn">Copy Code</button>
+        </div>
+        <ol class="guide-steps">
+          <li>Create an app above with your site's URL (for example <code>https://mycoolsite.com</code>).</li>
+          <li>Paste this code into your HTML page where you want the purple <b>Sign in with Web Tok</b> button to appear:</li>
+          <li>When someone picks their Web Tok account in the popup, <code>onSuccess(user, token)</code> receives their <code>username</code>, <code>display_name</code>, <code>avatar_url</code>, <code>email</code>, and a signed <code>token</code>.</li>
+        </ol>
+        <div class="preview-row">
+          <div style="font-size:13px;color:var(--muted)"><b>Button preview:</b> (always uses the purple Web Tok login theme)</div>
+          <div id="embed-preview-slot"></div>
+        </div>
+        <div class="codebox" id="guide-code"></div>
+      </div>
+
       <div id="apps-list"></div>
     </div>
   </div>
 
+  <!-- Owner Review Queue -->
   <div class="card hidden" id="owner-card">
     <h2>Owner Review Queue — Developer Applications</h2>
     <p class="sub">Approve, decline, or revoke developer accounts. Approving generates an MCP API key and unlocks Sign in with Web Tok apps.</p>
@@ -117,11 +151,12 @@ input:focus,textarea:focus{outline:0;border-color:var(--primary)}
 
 <script src="/config.js"></script>
 <script src="/js/wt-local.js"></script>
+<script src="/js/theme.js"></script>
 <script src="/sdk/webtok-signin.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const sb=supabase.createClient(window.WT_CONFIG?.SUPABASE_URL||"local", window.WT_CONFIG?.SUPABASE_ANON_KEY||"local");
-let accessTok="", baseUrl=location.origin;
+let accessTok="", baseUrl=location.origin, lastCreatedId="";
 
 function esc(s){ return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){
@@ -133,42 +168,67 @@ async function api(path, opts={}){
   return j.data;
 }
 
-function buildEmbedCode(app){
-  return `<div id="webtok-btn"></div>
+function buildEmbedCode(clientId){
+  const cid=clientId||"YOUR_CLIENT_ID";
+  return `<!-- 1. Place this where you want the Sign in with Web Tok button -->
+<div id="webtok-btn"></div>
+
+<!-- 2. Load the Sign in with Web Tok SDK -->
 <script src="${baseUrl}/sdk/webtok-signin.js"><\/script>
 <script>
   WebTokSignIn.renderButton("#webtok-btn", {
-    clientId: "${app.id}",
+    clientId: "${cid}",
     onSuccess: (user, token) => {
       console.log("Signed in as @" + user.username, user);
-      // Optional backend verification:
-      // GET ${baseUrl}/api/oauth/verify?token=<token>
+      // Optional backend check:
+      // GET ${baseUrl}/api/oauth/verify?token=" + encodeURIComponent(token)
     }
   });
 <\/script>`;
 }
 
+function updateEmbedGuide(apps){
+  const active=(apps&&apps.length)?(apps.find(a=>a.id===lastCreatedId)||apps[0]):null;
+  const snippet=buildEmbedCode(active?.id||"YOUR_CLIENT_ID");
+  $("guide-code").textContent=snippet;
+  $("guide-copy-btn").onclick=async(e)=>{
+    try{
+      await navigator.clipboard.writeText(snippet);
+      e.target.textContent="Copied!";
+      setTimeout(()=>e.target.textContent="Copy Code",1800);
+    }catch{}
+  };
+  if(window.WebTokSignIn){
+    WebTokSignIn.renderButton("#embed-preview-slot", {
+      clientId: active?.id||"preview",
+      onSuccess: (user)=> alert(`Signed in as @${user.username} (${user.display_name})!`),
+      onError: (err)=> alert(active ? err.message : "Create an app above first to test the popup live.")
+    });
+  }
+}
+
 function renderApps(apps){
+  updateEmbedGuide(apps);
   const box=$("apps-list");
   if(!apps.length){
-    box.innerHTML='<p class="sub" style="margin-top:14px">No apps yet. Create one above to get your Client ID and embed snippet.</p>';
+    box.innerHTML='<p class="sub" style="margin-top:14px">No apps yet. Create one above to replace <code>YOUR_CLIENT_ID</code> with your real Client ID.</p>';
     return;
   }
   box.innerHTML="";
   apps.forEach(a=>{
     const div=document.createElement("div");
-    div.className="app-item";
-    const snippet=buildEmbedCode(a);
+    div.className="app-item"+(a.id===lastCreatedId?" fresh":"");
+    const snippet=buildEmbedCode(a.id);
     div.innerHTML=`
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <div>
-          <div style="font-size:16px;font-weight:700">${esc(a.name)}</div>
+          <div style="font-size:16px;font-weight:700">${esc(a.name)}${a.id===lastCreatedId?' <span class="pill ok" style="margin-left:6px">New</span>':""}</div>
           <div style="font-size:12.5px;color:var(--muted);margin-top:2px">Client ID: <code>${esc(a.id)}</code></div>
           <div style="font-size:12px;color:var(--muted);margin-top:2px">Origins: ${esc((a.origins||[]).join(", "))}</div>
         </div>
         <div class="row" style="margin:0">
           <button type="button" class="btn p" data-test>Test Popup</button>
-          <button type="button" class="btn" data-copy>Copy Embed</button>
+          <button type="button" class="btn" data-copy>Copy Embed Code</button>
           <button type="button" class="btn danger" data-del>Delete</button>
         </div>
       </div>
@@ -185,12 +245,13 @@ function renderApps(apps){
       try{
         await navigator.clipboard.writeText(snippet);
         e.target.textContent="Copied!";
-        setTimeout(()=>e.target.textContent="Copy Embed",1800);
+        setTimeout(()=>e.target.textContent="Copy Embed Code",1800);
       }catch{}
     };
     div.querySelector("[data-del]").onclick=async()=>{
       if(!confirm(`Delete "${a.name}"?`)) return;
       await api("/api/dev/apps/"+encodeURIComponent(a.id),{method:"DELETE"});
+      if(lastCreatedId===a.id) lastCreatedId="";
       loadPortal();
     };
     box.appendChild(div);
@@ -246,6 +307,7 @@ async function loadPortal(){
       location.href="/login?next="+encodeURIComponent("/dev");
       return;
     }
+    // Sync cross-site SSO cookie whenever logged-in user visits portal
     fetch("/api/oauth/cookie",{method:"POST",headers:{Authorization:"Bearer "+accessTok},credentials:"include"}).catch(()=>{});
     const me=await api("/api/dev/me");
     baseUrl=me.base_url||location.origin;
@@ -314,15 +376,18 @@ $("mcp-rotate").onclick=async()=>{
 $("create-app-btn").onclick=async()=>{
   $("app-hint").textContent="";
   try{
-    await api("/api/dev/apps",{
+    const created=await api("/api/dev/apps",{
       method:"POST",
       body:JSON.stringify({
         name:$("app-name-in").value.trim(),
         origins:$("app-origins-in").value
       })
     });
+    lastCreatedId=created?.id||"";
     $("app-name-in").value="";
     $("app-origins-in").value="";
+    $("app-hint").textContent="App created! Copy the embed code below and paste it into your site.";
+    $("app-hint").className="hint ok";
     loadPortal();
   }catch(e){
     $("app-hint").textContent=e.message;
