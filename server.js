@@ -403,8 +403,26 @@ const wrap = fn => async (req, res) => {
   }
 };
 
+app.get("/privacy", (_q, res) => {
+  try {
+    let html = fs.readFileSync(path.join(__dirname, "public", "pages", "privacy.html"), "utf8");
+    const extra = `
+<h2>Sign in with Web Tok &amp; Cookies</h2>
+<p>When you sign in to Web Tok or use <b>Sign in with Web Tok</b> on a third-party website, Web Tok stores a secure session cookie (<code>wt_sso</code>, set with <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=None</code>) so the purple Web Tok account chooser can recognize your signed-in account across websites without making you re-enter your password every time.</p>
+<p>When you approve signing in to a third-party website, Web Tok shares only your basic profile details (username, display name, profile picture, and email) with that app, and logs the authorization for security and abuse prevention. Approved Developer accounts and MCP API keys are also audit-logged.</p>
+`;
+    if (!html.includes("Sign in with Web Tok") && html.includes("</main>")) {
+      html = html.replace("</main>", extra + "</main>");
+    }
+    res.type("html").send(html);
+  } catch {
+    res.sendFile(path.join(__dirname, "public", "pages", "privacy.html"));
+  }
+});
+
 require("./routes/extras")({ app, server, db, run, wrap, uidFrom, HttpError, limit, weakPassword, nowIso, removeFromR2 });
 mountGDriveRoutes({ app, uidFrom, HttpError, limit });
+require("./routes/dev-oauth")({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, JWT_SECRET });
 
 app.get("/config.js", (_q, res) => res.set("Cache-Control", "no-store").type("js")
   .send("window.WT_CONFIG=" + JSON.stringify({
@@ -726,7 +744,6 @@ app.post("/api/auth/tiktok-verify", limit(25, 600000), wrap(async req => {
   rec.verified = true;
   rec.exp = Date.now() + 20 * 60 * 1000;
 
-  // If this TikTok is already linked to a Web Tok account, sign them straight in without modifying their profile!
   if (rec.purpose === "login" && rec.linkedUserId) {
     const u = (await run("SELECT * FROM users WHERE id = ?", [rec.linkedUserId]))[0];
     if (!u) {
@@ -741,7 +758,6 @@ app.post("/api/auth/tiktok-verify", limit(25, 600000), wrap(async req => {
     return { data: { verified: true, mode: "login", user: session.user, session, profile: prof }, error: null };
   }
 
-  // Transfer mode: strip temporary code from bio for the new Web Tok profile
   const cleanBio = liveBio.replace(new RegExp(rec.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), "").replace(/\s{2,}/g, " ").trim().slice(0, 160);
   rec.bio = cleanBio;
   if (fresh?.nickname) rec.display_name = fresh.nickname;
@@ -941,7 +957,7 @@ app.post("/api/rpc/:fn", wrap(async req => {
     stmts.push(...[["likes", "user_id"], ["comments", "user_id"], ["video_views", "user_id"], ["videos", "user_id"], ["follows", "follower_id"], ["follows", "following_id"], ["messages", "sender_id"], ["messages", "recipient_id"], ["profiles", "id"], ["users", "id"]]
       .map(([t, c]) => ({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] })));
     await db.batch(stmts, "write");
-    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"], ["google_links", "user_id"], ["tiktok_links", "user_id"]]) {
+    for (const [t, c] of [["stories", "user_id"], ["sounds", "user_id"], ["video_sounds", "user_id"], ["user_stickers", "user_id"], ["known_devices", "user_id"], ["login_alerts", "user_id"], ["user_blocks", "blocker_id"], ["user_blocks", "blocked_id"], ["group_members", "user_id"], ["webify_playlists", "user_id"], ["comment_poll_votes", "user_id"], ["group_poll_votes", "user_id"], ["google_links", "user_id"], ["tiktok_links", "user_id"], ["developer_accounts", "user_id"], ["oauth_apps", "owner_id"]]) {
       await db.execute({ sql: `DELETE FROM ${t} WHERE ${c} = ?`, args: [uid] }).catch(() => {});
     }
     await removeFromR2(keys);
@@ -1000,6 +1016,13 @@ app.get("/messages", page("messages.html"));
 app.get("/activity", page("activity.html"));
 app.get(["/login", "/sign-in", "/signin"], page("login.html"));
 app.get(["/profile", "/account"], page("profile.html"));
+app.get(["/dev", "/developers", "/developer-portal"], page("dev-portal.html"));
+app.get(["/oauth/webtok", "/auth/webtok"], page("webtok-signin.html"));
+app.get("/sdk/webtok-signin.js", (_q, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.type("application/javascript").sendFile(path.join(__dirname, "public", "js", "webtok-signin.js"));
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 if (require.main === module) {

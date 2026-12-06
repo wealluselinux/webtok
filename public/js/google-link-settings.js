@@ -1,4 +1,4 @@
-/* Profile Settings: Link / view / unlink Google & TikTok accounts */
+/* Profile Settings: Link / view / unlink Google & TikTok accounts + Developer Portal link */
 (function () {
   const C = window.WT_CONFIG || {};
   const acctSec = document.getElementById("st-sec-account");
@@ -15,7 +15,6 @@
     } catch { return ""; }
   }
 
-  // Shared styles for Google & TikTok account cards
   if (!document.getElementById("st-google-css")) {
     const st = document.createElement("style");
     st.id = "st-google-css";
@@ -220,7 +219,7 @@
   if (!document.getElementById("st-tiktok-card")) {
     let ttLinked = { linked: false, handle: null, nickname: null };
     let ttSwitchMode = false;
-    let ttPending = null; // { handle, nickname, verifyToken, verifyCode }
+    let ttPending = null;
 
     const ttCard = document.createElement("div");
     ttCard.className = "st-card";
@@ -397,6 +396,24 @@
       } catch {}
     };
   }
+
+  /* ==================== 3) DEVELOPER PORTAL CARD ==================== */
+  if (!document.getElementById("st-dev-card")) {
+    const devCard = document.createElement("div");
+    devCard.className = "st-card";
+    devCard.id = "st-dev-card";
+    devCard.innerHTML = `
+      <h3>Developer Account</h3>
+      <p class="st-sub">Apply for a Web Tok Developer account to get MCP API keys and embed <b>Sign in with Web Tok</b> on your own websites.</p>
+      <a class="btn tonal sm" href="/dev"><span class="ms" style="font-size:18px">code</span>Open Developer Portal</a>
+    `;
+    acctSec.appendChild(devCard);
+  }
+
+  // Keep cross-site Sign in with Web Tok SSO cookie synced
+  getToken().then(tok => {
+    if (tok) fetch("/api/oauth/cookie", { method: "POST", headers: { Authorization: "Bearer " + tok }, credentials: "include" }).catch(() => {});
+  });
 
   function refreshAll() {
     refreshGoogleStatus();
