@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in with Web Tok</title>
+<link rel="icon" href="/images/logo.png">
+<style>
+:root{--bg:#16121e;--surface:#221c2e;--card:#2d2440;--primary:#d0bcff;--on:#381e72;--accent:#7c4dff;--text:#f3ecff;--muted:#b9afd0;--bad:#ffb4ab}
+@media(prefers-color-scheme:light){:root{--bg:#f4edff;--surface:#ece2fc;--card:#ffffff;--primary:#6750a4;--on:#ffffff;--accent:#6750a4;--text:#1d192b;--muted:#625b71;--bad:#b3261e}}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Google Sans",Roboto,system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;display:grid;place-items:center;padding:18px}
+.box{width:min(100%,400px);background:var(--card);border-radius:28px;padding:24px;box-shadow:0 16px 48px #0004;border:1px solid color-mix(in srgb,var(--primary) 22%,transparent)}
+.brand{display:flex;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid color-mix(in srgb,var(--muted) 20%,transparent);margin-bottom:16px}
+.brand img{width:28px;height:28px;border-radius:50%;object-fit:cover}
+.brand span{font-size:14px;font-weight:700;color:var(--primary)}
+h1{font-size:22px;font-weight:700;margin-bottom:4px}
+.sub{font-size:14px;color:var(--muted);margin-bottom:16px;line-height:1.4}
+.sub b{color:var(--primary)}
+.list{display:flex;flex-direction:column;gap:8px}
+.acct{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border-radius:18px;border:1.5px solid transparent;background:var(--surface);color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,transform .1s}
+.acct:hover{border-color:var(--primary)}
+.acct:disabled{opacity:.55;cursor:default}
+.av{width:42px;height:42px;border-radius:50%;background:color-mix(in srgb,var(--primary) 22%,var(--card)) center/cover;display:grid;place-items:center;font-weight:700;color:var(--primary);flex-shrink:0;font-size:16px}
+.meta{min-width:0;flex:1}
+.dn{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.un{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.other{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:18px;border:1.5px dashed color-mix(in srgb,var(--primary) 35%,transparent);background:transparent;color:var(--primary);font:inherit;font-size:14px;font-weight:700;cursor:pointer;margin-top:8px}
+.other:hover{background:color-mix(in srgb,var(--primary) 10%,transparent)}
+.hint{font-size:13px;min-height:18px;margin-top:10px;color:var(--muted)}.bad{color:var(--bad)}
+.foot{font-size:11.5px;color:var(--muted);line-height:1.45;margin-top:16px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--muted) 18%,transparent)}
+.foot a{color:var(--primary)}
+</style></head><body>
+<main class="box">
+  <div class="brand">
+    <img src="/images/logo.png" alt="Web Tok">
+    <span>Sign in with Web Tok</span>
+  </div>
+  <h1>Choose an account</h1>
+  <p class="sub" id="sub">to continue to <b id="app-name">this app</b></p>
+  <div class="list" id="acct-list"><div style="color:var(--muted);font-size:13px;padding:8px 2px">Loading your Web Tok accounts…</div></div>
+  <button type="button" class="other" id="btn-other">+ Use another Web Tok account</button>
+  <div class="hint" id="hint"></div>
+  <p class="foot">To continue, Web Tok will share your username, display name, profile picture, and email with <span id="app-name-2">this app</span>. See our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/terms" target="_blank" rel="noopener">Terms</a>.</p>
+</main>
+
+<script src="/config.js"></script>
+<script src="/js/wt-local.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const qs=new URLSearchParams(location.search);
+const clientId=qs.get("client_id")||"";
+const targetOrigin=qs.get("origin")||"";
+const redirectUri=qs.get("redirect_uri")||"";
+const sb=supabase.createClient(window.WT_CONFIG?.SUPABASE_URL||"local", window.WT_CONFIG?.SUPABASE_ANON_KEY||"local");
+
+function say(msg, bad){ $("hint").textContent=msg||""; $("hint").className=bad?"hint bad":"hint"; }
+function esc(s){ return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+$("btn-other").onclick=()=>{
+  const next="/oauth/webtok"+location.search;
+  location.href=`/login?add=1&next=${encodeURIComponent(next)}`;
+};
+
+async function authorizeAccount(acct){
+  say("Signing you in…");
+  document.querySelectorAll(".acct").forEach(b=>b.disabled=true);
+  try{
+    let accessToken=acct.access_token||"";
+    if(!accessToken && acct.refresh_token){
+      const rr=await fetch("/api/auth/refresh",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({refresh_token:acct.refresh_token})
+      });
+      const rj=await rr.json().catch(()=>({}));
+      if(rr.ok && rj.data?.session?.access_token) accessToken=rj.data.session.access_token;
+    }
+    const headers={"Content-Type":"application/json"};
+    if(accessToken) headers.Authorization="Bearer "+accessToken;
+    const r=await fetch("/api/oauth/authorize",{
+      method:"POST",
+      headers,
+      credentials:"include",
+      body:JSON.stringify({ client_id:clientId, origin:targetOrigin || (redirectUri ? new URL(redirectUri).origin : location.origin) })
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error||!j.data?.token) throw new Error(j.error?.message||"Could not authorize app.");
+
+    if(window.opener && targetOrigin){
+      window.opener.postMessage({ type:"webtok_auth", token:j.data.token, user:j.data.user }, targetOrigin);
+      window.close();
+      return;
+    }
+    if(redirectUri){
+      const sep=redirectUri.includes("#")?"&":"#";
+      location.replace(`${redirectUri}${sep}token=${encodeURIComponent(j.data.token)}`);
+      return;
+    }
+    say("Signed in as @"+j.data.user.username+"! You can close this window.");
+  }catch(e){
+    document.querySelectorAll(".acct").forEach(b=>b.disabled=false);
+    say(e.message||"Could not sign in.", true);
+  }
+}
+
+(async()=>{
+  if(!clientId){
+    $("acct-list").innerHTML="";
+    return say("Missing client_id parameter.", true);
+  }
+  try{
+    const ar=await fetch("/api/oauth/app/"+encodeURIComponent(clientId));
+    const aj=await ar.json().catch(()=>({}));
+    if(!ar.ok||aj.error||!aj.data) throw new Error(aj.error?.message||"Unknown Web Tok app.");
+    $("app-name").textContent=aj.data.name;
+    $("app-name-2").textContent=aj.data.name;
+  }catch(e){
+    $("acct-list").innerHTML="";
+    return say(e.message||"Invalid app.", true);
+  }
+
+  const accounts=[];
+  const seen=new Set();
+  const addAcct=a=>{
+    if(!a||!a.id||seen.has(a.id)) return;
+    seen.add(a.id);
+    accounts.push(a);
+  };
+
+  try{
+    const { data }=await sb.auth.getSession();
+    const s=data?.session;
+    if(s?.user){
+      const { data: prof }=await sb.from("profiles").select("username,display_name,avatar_url").eq("id",s.user.id).maybeSingle();
+      addAcct({
+        id:s.user.id,
+        email:s.user.email||"",
+        username:prof?.username||s.user.user_metadata?.username||"user",
+        display_name:prof?.display_name||prof?.username||"Web Tok User",
+        avatar_url:prof?.avatar_url||null,
+        access_token:s.access_token,
+        refresh_token:s.refresh_token
+      });
+    }
+  }catch{}
+
+  if(!accounts.length){
+    try{
+      const sr=await fetch("/api/oauth/session",{credentials:"include"});
+      const sj=await sr.json().catch(()=>({}));
+      if(sr.ok && sj.data) addAcct(sj.data);
+    }catch{}
+  }
+
+  try{
+    const saved=JSON.parse(localStorage.getItem("wt_accounts")||"[]");
+    if(Array.isArray(saved)) saved.forEach(addAcct);
+  }catch{}
+
+  const box=$("acct-list");
+  if(!accounts.length){
+    box.innerHTML='<div style="font-size:13.5px;color:var(--muted);padding:8px 4px">You aren\'t signed in to Web Tok on this browser yet. Click below to sign in.</div>';
+    return;
+  }
+  box.innerHTML="";
+  accounts.forEach(a=>{
+    const b=document.createElement("button");
+    b.type="button";
+    b.className="acct";
+    const init=(a.display_name||a.username||"W").slice(0,1).toUpperCase();
+    b.innerHTML=`
+      <div class="av" style="${a.avatar_url?`background-image:url(${esc(a.avatar_url)})`:""}">${a.avatar_url?"":esc(init)}</div>
+      <div class="meta">
+        <div class="dn">${esc(a.display_name||a.username)}</div>
+        <div class="un">@${esc(a.username)}${a.email?" · "+esc(a.email):""}</div>
+      </div>
+    `;
+    b.onclick=()=>authorizeAccount(a);
+    box.appendChild(b);
+  });
+})();
+</script></body></html>
