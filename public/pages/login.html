@@ -4,6 +4,7 @@
 <title>Web Tok · Sign in</title>
 <link rel="icon" href="/images/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--bg:#f6f1fc;--surface:#ede5f7;--card:#e2d4f4;--primary:#6750a4;--on:#fff;--text:#1d192b;--muted:#625b71;--ok:#2e7d4f;--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#16121e;--surface:#221c2e;--card:#312842;--primary:#d0bcff;--on:#381e72;--text:#ebe3f7;--muted:#b4abc5;--ok:#8fd5a6;--bad:#ffb4ab}}
@@ -24,6 +25,11 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
 .link{background:none;border:0;color:var(--primary);font:inherit;cursor:pointer;text-decoration:underline;padding:4px}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);margin:10px 4px;cursor:pointer}.chk input{width:auto}
 .dots{display:flex;gap:6px;margin-bottom:16px}.dots i{flex:1;height:5px;border-radius:9px;background:var(--surface)}.dots i.on{background:var(--primary)}
+
+.or-sep{display:flex;align-items:center;gap:12px;margin:16px 0 12px;font-size:13px;color:var(--muted)}
+.or-sep::before,.or-sep::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--muted) 30%,transparent)}
+.g-btn-slot{display:flex;justify-content:center;min-height:44px}
+.g-email-pill{display:inline-flex;align-items:center;gap:8px;background:var(--surface);color:var(--text);padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;margin:2px 0 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 
 /* Password Manager Help Modal */
 #pw-help-modal{position:fixed;inset:0;z-index:9998;background:#0007;backdrop-filter:blur(4px);display:none;place-items:center;padding:16px}
@@ -75,12 +81,14 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
   <button type="button" class="link" id="open-pw-help">Password not autofilling?</button>
  </div>
  <div class="row"><button class="btn" id="to-up">Create account</button><button class="btn p" id="do-in">Sign in</button></div>
+ <div id="google-btn-wrap" style="display:none"><div class="or-sep">or</div><div class="g-btn-slot" id="g-signin-btn"></div></div>
 </section>
 
 <section class="step" id="s-email">
  <label>Email</label><input id="email" type="email" autocomplete="email">
  <div class="hint" id="h-email"></div>
  <div class="row"><button class="btn" id="to-in">I have an account</button><button class="btn p" id="n-email">Next</button></div>
+ <div id="google-btn-wrap-up" style="display:none"><div class="or-sep">or</div><div class="g-btn-slot" id="g-signup-btn"></div></div>
 </section>
 
 <section class="step" id="s-username">
@@ -104,6 +112,15 @@ textarea{resize:none;height:84px}input:focus,textarea:focus{outline:0;border-col
  <ul class="rules" id="rules"></ul><div class="hint" id="h-pw"></div>
  <p style="font-size:12px;color:var(--muted);margin:8px 4px 0;line-height:1.4">By clicking <b>Create account</b>, you agree to our <a href="/terms" target="_blank" rel="noopener" style="color:var(--primary)">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style="color:var(--primary)">Privacy Policy</a>.</p>
  <div class="row"><button class="btn" data-back>Back</button><button class="btn p" id="n-pw" disabled>Create account</button></div>
+</section>
+
+<section class="step" id="s-guser">
+ <div class="g-email-pill" id="g-email-pill"></div>
+ <label>Username</label><input id="g-username" autocomplete="off" maxlength="20" placeholder="3–20 letters, numbers, _ or .">
+ <div class="hint" id="h-guser"></div>
+ <label>Display name</label><input id="g-dname" maxlength="40" placeholder="Optional">
+ <p style="font-size:12px;color:var(--muted);margin:10px 4px 0;line-height:1.4">By clicking <b>Create account</b>, you agree to our <a href="/terms" target="_blank" rel="noopener" style="color:var(--primary)">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener" style="color:var(--primary)">Privacy Policy</a>.</p>
+ <div class="row"><button class="btn" id="g-cancel">Back</button><button class="btn p" id="g-finish" disabled>Create account</button></div>
 </section>
 <p style="text-align:center;font-size:12px;color:var(--muted);margin-top:16px"><a href="/terms" style="color:inherit">Terms</a> · <a href="/privacy" style="color:inherit">Privacy</a> · <a href="/support" style="color:inherit">Support</a></p>
 </main>
@@ -182,7 +199,7 @@ const qs=new URLSearchParams(location.search);
 const isAddMode=qs.get("add")==="1";
 const rawNext=qs.get("next")||"";
 const nextUrl=(rawNext.startsWith("/")&&!rawNext.startsWith("//"))?rawNext:"";
-const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password"};
+const FLOW=["email","username","profile","pass"], SUBS={in:isAddMode?"Add another account":"Welcome back",email:"What's your email?",username:"Pick a username",profile:"Set up your profile",pass:"Create a password",guser:"Finish signing up with Google"};
 let d={}, avatar=null, cur="in";
 
 function showAuthLoading(title, sub){
@@ -271,6 +288,113 @@ $("pm-copy-btn").onclick=async()=>{
     const s=getSelection(); s.removeAllRanges(); s.addRange(r);
   }
 };
+
+/* Google Sign-In / Sign-Up */
+let pendingGoogleCred="", gTimer=null, gSeq=0;
+function completeGoogleSession(sess, prof){
+  done=true;
+  try{ localStorage.setItem("wt_session", JSON.stringify(sess)); }catch{}
+  saveSavedAccount(sess, prof);
+  showSuccessAndRedirect(nextUrl||(isAddMode?"/profile":"/"));
+}
+function checkGoogleUsername(){
+  const v=$("g-username").value.trim().toLowerCase();
+  $("g-finish").disabled=true; clearTimeout(gTimer);
+  if(!/^[a-z0-9_.]{3,20}$/.test(v)) return say("h-guser","3–20 characters: a–z, 0–9, _ or .");
+  say("h-guser","Checking…"); const my=++gSeq;
+  gTimer=setTimeout(async()=>{
+    const {data,error}=await sb.rpc("username_available",{name:v}); if(my!==gSeq) return;
+    if(error) return say("h-guser","Couldn't check. Try again.","bad");
+    if(data){ $("g-finish").disabled=false; say("h-guser","@"+v+" is available","ok"); }
+    else say("h-guser","@"+v+" is taken","bad");
+  },300);
+}
+$("g-username").oninput=checkGoogleUsername;
+$("g-cancel").onclick=()=>{ pendingGoogleCred=""; go("in"); };
+$("g-finish").onclick=async()=>{
+  if(!pendingGoogleCred) return go("in");
+  $("g-finish").disabled=true;
+  say("h-guser","Creating account…");
+  showAuthLoading("Creating your account…","Linking your Google account");
+  try{
+    const r=await fetch("/api/auth/google",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        credential:pendingGoogleCred,
+        username:$("g-username").value.trim().toLowerCase(),
+        display_name:$("g-dname").value.trim()
+      })
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error||!j.data?.session){
+      hideAuthOverlay();
+      $("g-finish").disabled=false;
+      return say("h-guser",j.error?.message||"Could not create account.","bad");
+    }
+    completeGoogleSession(j.data.session, j.data.profile);
+  }catch{
+    hideAuthOverlay();
+    $("g-finish").disabled=false;
+    say("h-guser","Network error. Try again.","bad");
+  }
+};
+async function handleGoogleCredential(resp){
+  const cred=resp&&resp.credential;
+  if(!cred) return;
+  const errId=cur==="email"?"h-email":"h-in";
+  say(errId,"Signing in with Google…");
+  showAuthLoading("Signing in with Google…","Checking your Google account");
+  try{
+    const r=await fetch("/api/auth/google",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({credential:cred})
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error){
+      hideAuthOverlay();
+      return say(errId,j.error?.message||"Google sign-in failed.","bad");
+    }
+    if(j.data?.needsUsername){
+      hideAuthOverlay();
+      pendingGoogleCred=cred;
+      $("g-email-pill").textContent=j.data.email||"";
+      $("g-username").value=j.data.suggestedUsername||"";
+      $("g-dname").value=j.data.display_name||"";
+      go("guser");
+      checkGoogleUsername();
+      return;
+    }
+    if(j.data?.session) return completeGoogleSession(j.data.session, j.data.profile);
+    hideAuthOverlay();
+    say(errId,"Google sign-in failed.","bad");
+  }catch{
+    hideAuthOverlay();
+    say(errId,"Network error. Try again.","bad");
+  }
+}
+function initGoogleSignIn(){
+  if(!C.GOOGLE_CLIENT_ID) return;
+  const tryInit=(tries)=>{
+    if(window.google&&google.accounts&&google.accounts.id){
+      google.accounts.id.initialize({
+        client_id:C.GOOGLE_CLIENT_ID,
+        callback:handleGoogleCredential
+      });
+      const dark=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const opts={theme:dark?"filled_black":"outline",size:"large",shape:"pill",width:320};
+      $("google-btn-wrap").style.display="";
+      $("google-btn-wrap-up").style.display="";
+      google.accounts.id.renderButton($("g-signin-btn"),{...opts,text:"continue_with"});
+      google.accounts.id.renderButton($("g-signup-btn"),{...opts,text:"signup_with"});
+      return;
+    }
+    if(tries>0) setTimeout(()=>tryInit(tries-1),150);
+  };
+  tryInit(40);
+}
+initGoogleSignIn();
 
 /* sign in */
 $("do-in").onclick=async()=>{

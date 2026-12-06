@@ -21,6 +21,7 @@ const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 24) { console.error("Set JWT_SECRET (24+ characters) in the environment."); process.exit(1); }
 const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || "").replace(/\/$/, "");
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || "").trim();
 const db = createClient({ url: process.env.TURSO_DATABASE_URL || "file:local.db", authToken: process.env.TURSO_AUTH_TOKEN });
 
 class HttpError extends Error { constructor(status, message, code) { super(message); this.status = status; this.code = code; } }
@@ -407,7 +408,8 @@ app.get("/config.js", (_q, res) => res.set("Cache-Control", "no-store").type("js
     SUPABASE_URL: "local",
     SUPABASE_ANON_KEY: "local",
     R2_PUBLIC_URL,
-    STORAGE_PROVIDER: isGDriveEnabled() ? "gdrive" : "r2"
+    STORAGE_PROVIDER: isGDriveEnabled() ? "gdrive" : "r2",
+    GOOGLE_CLIENT_ID
   }) + ";"));
 app.get("/health", (_q, res) => res.json({ ok: true }));
 
@@ -448,6 +450,63 @@ app.post("/api/auth/refresh", limit(60, 600000), wrap(async req => {
   if (!u) throw new HttpError(401, "Session expired. Please sign in again.");
   const session = makeSession(u);
   return { data: { user: session.user, session }, error: null, session };
+}));
+
+async function verifyGoogleIdToken(idToken) {
+  if (!GOOGLE_CLIENT_ID) throw new HttpError(503, "Google sign-in is not configured yet.");
+  const tok = String(idToken || "").trim();
+  if (!tok || tok.length > 4096) throw new HttpError(400, "Missing Google sign-in token.");
+  const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(tok), {
+    signal: AbortSignal.timeout(10000)
+  });
+  const info = await r.json().catch(() => ({}));
+  if (!r.ok || !info.sub || !info.email) throw new HttpError(401, "Invalid Google sign-in token.");
+  if (info.aud !== GOOGLE_CLIENT_ID) throw new HttpError(401, "Google sign-in client mismatch.");
+  if (!(info.email_verified === true || info.email_verified === "true")) throw new HttpError(401, "Your Google email is not verified.");
+  if (Number(info.exp) && Number(info.exp) * 1000 <= Date.now()) throw new HttpError(401, "Google sign-in expired. Try again.");
+  return {
+    email: String(info.email).trim().toLowerCase(),
+    name: String(info.name || "").trim().slice(0, 40),
+    sub: String(info.sub)
+  };
+}
+
+app.post("/api/auth/google", limit(20, 600000), wrap(async req => {
+  const { credential, username, display_name } = req.body || {};
+  const g = await verifyGoogleIdToken(credential);
+  const existing = (await run("SELECT * FROM users WHERE email = ?", [g.email]))[0];
+  if (existing) {
+    if (app.locals.forgetUser) app.locals.forgetUser(existing.id);
+    if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(existing.id, req, false);
+    const prof = (await run("SELECT username, display_name, avatar_url FROM profiles WHERE id = ?", [existing.id]))[0] || null;
+    const session = makeSession(existing);
+    return { data: { user: session.user, session, profile: prof, isNew: false }, error: null };
+  }
+  if (!username) {
+    let base = (g.name || g.email.split("@")[0] || "user").toLowerCase().replace(/[^a-z0-9_.]/g, "");
+    if (base.length < 3) base = (base + "user").slice(0, 12);
+    base = base.slice(0, 16);
+    let suggested = base;
+    if ((await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [suggested])).length) {
+      suggested = `${base.slice(0, 15)}${Math.floor(100 + Math.random() * 900)}`;
+    }
+    return { data: { needsUsername: true, email: g.email, display_name: g.name, suggestedUsername: suggested }, error: null };
+  }
+  const uname = String(username).trim().toLowerCase();
+  if (!/^[a-z0-9_.]{3,20}$/.test(uname)) throw new HttpError(400, "Invalid username");
+  if ((await run("SELECT 1 FROM profiles WHERE lower(username) = ?", [uname])).length) throw new HttpError(422, "That username is already taken");
+  const dname = String(display_name != null ? display_name : g.name).trim().slice(0, 40);
+  const id = crypto.randomUUID(), ts = nowIso();
+  const meta = { username: uname, display_name: dname, bio: "", google_sub: g.sub };
+  const randomHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
+  await db.batch([
+    { sql: "INSERT INTO users (id, email, encrypted_password, raw_user_meta_data, created_at) VALUES (?,?,?,?,?)", args: [id, g.email, randomHash, JSON.stringify(meta), ts] },
+    { sql: "INSERT INTO profiles (id, username, display_name, bio, avatar_url, theme, created_at) VALUES (?,?,?,?,NULL,'{}',?)", args: [id, uname, dname || null, "", ts] },
+  ], "write");
+  if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(id, req, true);
+  const u = { id, email: g.email, raw_user_meta_data: JSON.stringify(meta) };
+  const session = makeSession(u);
+  return { data: { user: session.user, session, profile: { username: uname, display_name: dname || null, avatar_url: null }, isNew: true }, error: null };
 }));
 
 app.post("/api/db", wrap(async req => { const r = await runQuery(req.body || {}, uidFrom(req)); return { error: null, count: null, ...r }; }));
