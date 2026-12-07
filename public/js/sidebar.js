@@ -55,6 +55,7 @@ const items=[
   ["games","sports_esports","Games","/games"],
   ["activity","notifications","Activity","/activity"],
   ["messages","chat_bubble","Messages","/messages"],
+  ["servers","hub","Servers","/servers"],
   ["profile","account_circle","Profile","/profile"]
 ];
 const page=document.body.dataset.page||"home";
@@ -111,6 +112,7 @@ mobDrawer.innerHTML=`
   <a class="mob-it" href="/games"><span class="ms">sports_esports</span>Games</a>
   <a class="mob-it" href="/activity"><span class="ms">notifications</span>Activity</a>
   <a class="mob-it" href="/messages"><span class="ms">chat_bubble</span>Messages</a>
+  <a class="mob-it" href="/servers"><span class="ms">hub</span>Servers</a>
   <button type="button" class="mob-it" id="mob-chat-room"><span class="ms">public</span>Chat Room</button>
   <button type="button" class="mob-it" id="mob-quests"><span class="ms" style="color:#fbbf24">local_fire_department</span>Streaks &amp; Quests</button>
   <a class="mob-it" href="/shop"><span class="ms">storefront</span>Tok Shop</a>

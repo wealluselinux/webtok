@@ -1027,6 +1027,7 @@ const page = f => (_q, res) => res.sendFile(path.join(__dirname, "public", "page
 app.get(["/scroll", "/feed"], page("scroll.html"));
 app.get("/upload", page("upload.html"));
 app.get("/messages", page("messages.html"));
+app.get("/servers", page("servers.html"));
 app.get("/activity", page("activity.html"));
 app.get(["/login", "/sign-in", "/signin"], page("login.html"));
 app.get(["/profile", "/account"], page("profile.html"));

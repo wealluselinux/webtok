@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Web Tok · Servers</title>
+<link rel="icon" href="/images/logo.png">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/servers.css">
+</head>
+<body data-page="servers">
+<div id="wp-layer"></div>
+<div id="wp-scrim"></div>
+
+<div class="srv-shell" id="srvShell">
+  <!-- 1. Server Rail -->
+  <aside class="srv-rail" id="srvRail" aria-label="Your Servers"></aside>
+
+  <!-- 2. Channels Sidebar -->
+  <aside class="srv-channels" id="srvChannels">
+    <div class="srv-head" id="srvHead">
+      <div class="srv-head-title" id="srvTitle">Web Tok Servers</div>
+      <div class="srv-head-actions">
+        <button type="button" class="srv-mini-btn" id="srvInviteBtn" title="Invite Friends"><span class="ms" style="font-size:19px">person_add</span></button>
+        <button type="button" class="srv-mini-btn" id="srvSettingsBtn" title="Server Settings"><span class="ms" style="font-size:19px">settings</span></button>
+      </div>
+    </div>
+    <div class="srv-ch-scroll" id="srvChList">
+      <div style="padding:14px 8px;font-size:13px;color:var(--muted)">Select or create a server to see channels.</div>
+    </div>
+    <div class="srv-voice-bar hidden" id="srvVoiceBar">
+      <div class="srv-voice-top">
+        <div style="min-width:0">
+          <div class="srv-voice-lbl"><span class="ms" style="font-size:16px">graphic_eq</span>Voice Connected</div>
+          <div class="srv-voice-ch" id="srvVoiceChName">General Voice</div>
+        </div>
+        <button type="button" class="srv-mini-btn" id="srvVoiceLeave" title="Disconnect" style="color:var(--bad,#ef4444)"><span class="ms">call_end</span></button>
+      </div>
+      <div class="srv-voice-ctrls">
+        <button type="button" id="srvVoiceMute"><span class="ms" style="font-size:17px">mic</span>Mute</button>
+        <button type="button" id="srvVoiceDeafen"><span class="ms" style="font-size:17px">headphones</span>Deafen</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 3. Chat Area -->
+  <main class="srv-chat">
+    <header class="srv-chat-head">
+      <div class="srv-chat-title">
+        <span class="ms" id="srvChatIcon" style="color:var(--muted)">tag</span>
+        <b id="srvChatName">Welcome to Servers</b>
+        <span class="srv-chat-topic" id="srvChatTopic"></span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="srv-mini-btn" id="srvToggleMembers" title="Toggle Member List"><span class="ms">group</span></button>
+      </div>
+    </header>
+
+    <div class="srv-msgs" id="srvMsgs">
+      <div class="srv-empty">
+        <span class="ms" style="font-size:48px;color:var(--primary)">hub</span>
+        <h3>Web Tok Servers</h3>
+        <p>Create your own community server with text &amp; voice channels, custom roles, custom emojis, and Web Tok stickers — or join a friend's server with an invite code.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn primary" id="srvEmptyCreate">Create Server</button>
+          <button type="button" class="btn tonal" id="srvEmptyJoin">Join with Code</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="srv-compose-wrap">
+      <div class="srv-popover hidden" id="srvEmojiPop"></div>
+      <div class="srv-popover hidden" id="srvStickerPop"></div>
+      <form class="srv-compose" id="srvForm">
+        <input type="text" id="srvInput" placeholder="Message #general…" maxlength="1500" autocomplete="off" disabled>
+        <button type="button" class="srv-compose-btn" id="srvEmojiBtn" title="Custom Server Emojis" disabled><span class="ms">mood</span></button>
+        <button type="button" class="srv-compose-btn" id="srvStickerBtn" title="Web Tok Stickers" disabled><span class="ms">emoji_emotions</span></button>
+        <button type="submit" class="srv-compose-btn send" id="srvSendBtn" title="Send" disabled><span class="ms" style="font-size:20px">send</span></button>
+      </form>
+    </div>
+  </main>
+
+  <!-- 4. Member List -->
+  <aside class="srv-members" id="srvMembers" aria-label="Server Members"></aside>
+</div>
+
+<!-- Dialogs -->
+<dialog class="srv-dlg" id="srvModal"></dialog>
+<dialog class="srv-dlg srv-prof-dlg" id="srvProfModal"></dialog>
+<div id="srvAudioBin" style="display:none"></div>
+
+<script src="/config.js"></script>
+<script src="/js/wt-local.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/theme.js"></script>
+<script src="/js/layout-prefs.js"></script>
+<script src="/js/sidebar.js"></script>
+<script src="/js/m3-dialogs.js"></script>
+<script src="/js/servers.js"></script>
+</body>
+</html>

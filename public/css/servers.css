@@ -1,0 +1,327 @@
+/* Web Tok Servers — Discord-style layout styled with Web Tok Material You tokens */
+*{box-sizing:border-box}
+body[data-page="servers"]{overflow:hidden;height:100dvh;margin:0;background:var(--bg);color:var(--text)}
+
+.srv-shell{
+  position:fixed;
+  top:0;
+  right:0;
+  bottom:var(--sbh,0px);
+  left:var(--sbw,0px);
+  display:grid;
+  grid-template-columns:72px 240px 1fr 240px;
+  background:var(--bg);
+  z-index:10;
+  overflow:hidden;
+}
+.srv-shell.no-members{grid-template-columns:72px 240px 1fr 0px}
+.srv-shell.no-members .srv-members{display:none}
+
+/* 1. Server Rail */
+.srv-rail{
+  background:var(--md-sys-color-surface-container-lowest, color-mix(in srgb, var(--bg) 82%, #000));
+  border-right:1px solid var(--md-sys-color-outline-variant, var(--surface));
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:10px;
+  padding:12px 8px;
+  overflow-y:auto;
+}
+.srv-icon-btn{
+  position:relative;
+  width:48px;
+  height:48px;
+  border-radius:50%;
+  border:0;
+  background:var(--surface);
+  color:var(--text);
+  font-weight:700;
+  font-size:18px;
+  cursor:pointer;
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+  overflow:hidden;
+  transition:border-radius .18s ease, background .18s, transform .15s;
+}
+.srv-icon-btn img{width:100%;height:100%;object-fit:cover;display:block}
+.srv-icon-btn:hover,.srv-icon-btn.act{border-radius:16px;background:var(--primary);color:var(--on-primary)}
+.srv-icon-btn.act::before{
+  content:"";
+  position:absolute;
+  left:-8px;
+  top:8px;
+  bottom:8px;
+  width:4px;
+  border-radius:0 4px 4px 0;
+  background:var(--primary);
+}
+.srv-rail-sep{width:32px;height:2px;border-radius:2px;background:var(--surface);flex-shrink:0}
+.srv-icon-btn.action{background:var(--card);color:var(--primary)}
+.srv-icon-btn.action:hover{background:var(--primary);color:var(--on-primary)}
+
+/* 2. Channels Sidebar */
+.srv-channels{
+  background:var(--md-sys-color-surface-container-low, var(--surface));
+  border-right:1px solid var(--md-sys-color-outline-variant, var(--card));
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  overflow:hidden;
+}
+.srv-head{
+  padding:14px 14px;
+  border-bottom:1px solid var(--md-sys-color-outline-variant, var(--card));
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  cursor:pointer;
+  transition:background .15s;
+}
+.srv-head:hover{background:color-mix(in srgb, var(--text) 5%, transparent)}
+.srv-head-title{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv-head-actions{display:flex;gap:4px;flex-shrink:0}
+.srv-mini-btn{
+  width:30px;height:30px;border-radius:10px;border:0;background:transparent;color:var(--muted);
+  display:grid;place-items:center;cursor:pointer;
+}
+.srv-mini-btn:hover{background:var(--card);color:var(--text)}
+.srv-ch-scroll{flex:1;overflow-y:auto;padding:10px 8px;display:flex;flex-direction:column;gap:4px}
+.srv-sec-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 8px 4px;font-size:11px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--muted);
+}
+.srv-ch{
+  display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;
+  border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:600;
+  cursor:pointer;width:100%;text-align:left;transition:background .14s,color .14s;
+}
+.srv-ch:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}
+.srv-ch.act{background:var(--card);color:var(--text);font-weight:700}
+.srv-ch .ms{font-size:19px;flex-shrink:0}
+.srv-ch-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv-ch-del{opacity:0;border:0;background:none;color:var(--muted);cursor:pointer;padding:2px;display:grid;place-items:center;border-radius:6px}
+.srv-ch:hover .srv-ch-del{opacity:1}
+.srv-ch-del:hover{color:var(--bad,#ef4444)}
+
+/* Voice participants inside channel list */
+.srv-vc-users{padding:2px 0 6px 26px;display:flex;flex-direction:column;gap:4px}
+.srv-vc-user{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);padding:3px 6px;border-radius:8px}
+.srv-vc-av{width:22px;height:22px;border-radius:50%;background:var(--primary);color:var(--on-primary);font-size:10px;font-weight:700;display:grid;place-items:center;background-size:cover;background-position:center;flex-shrink:0;border:2px solid #22c55e}
+.srv-vc-av.muted{border-color:var(--muted)}
+
+/* Bottom Voice Status Bar */
+.srv-voice-bar{
+  padding:10px 12px;
+  background:var(--card);
+  border-top:1px solid var(--md-sys-color-outline-variant, var(--surface));
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.srv-voice-bar.hidden{display:none}
+.srv-voice-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.srv-voice-lbl{font-size:12px;font-weight:700;color:#4ade80;display:flex;align-items:center;gap:5px}
+.srv-voice-ch{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv-voice-ctrls{display:flex;gap:6px}
+.srv-voice-ctrls button{
+  flex:1;padding:6px 8px;border-radius:10px;border:0;background:var(--surface);color:var(--text);
+  font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+}
+.srv-voice-ctrls button.on{background:var(--bad,#dc2626);color:#fff}
+
+/* 3. Main Chat Area */
+.srv-chat{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  background:var(--bg);
+  position:relative;
+  overflow:hidden;
+}
+.srv-chat-head{
+  padding:12px 18px;
+  border-bottom:1px solid var(--md-sys-color-outline-variant, var(--surface));
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  background:var(--bg);
+}
+.srv-chat-title{display:flex;align-items:center;gap:8px;min-width:0}
+.srv-chat-title b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv-chat-topic{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.srv-msgs{
+  flex:1;
+  overflow-y:auto;
+  padding:16px 18px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.srv-empty{
+  margin:auto;
+  text-align:center;
+  max-width:380px;
+  color:var(--muted);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:10px;
+}
+.srv-empty h3{margin:0;color:var(--text);font-size:20px}
+.srv-msg{
+  display:flex;
+  gap:12px;
+  padding:6px 10px;
+  border-radius:14px;
+  position:relative;
+  transition:background .12s;
+}
+.srv-msg:hover{background:color-mix(in srgb, var(--text) 4%, transparent)}
+.srv-msg-av{
+  width:40px;height:40px;border-radius:50%;background:var(--primary);color:var(--on-primary);
+  display:grid;place-items:center;font-weight:700;font-size:15px;flex-shrink:0;
+  background-size:cover;background-position:center;cursor:pointer;
+}
+.srv-msg-body{min-width:0;flex:1}
+.srv-msg-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+.srv-msg-author{font-weight:700;font-size:14.5px;cursor:pointer}
+.srv-msg-author:hover{text-decoration:underline}
+.srv-role-pill{
+  font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;
+  background:var(--surface);color:var(--text);
+}
+.srv-msg-time{font-size:11.5px;color:var(--muted)}
+.srv-msg-text{font-size:14.5px;line-height:1.45;word-break:break-word;white-space:pre-wrap}
+.srv-msg-del{
+  position:absolute;top:6px;right:8px;opacity:0;border:0;background:var(--card);color:var(--muted);
+  border-radius:8px;width:28px;height:28px;display:grid;place-items:center;cursor:pointer;
+}
+.srv-msg:hover .srv-msg-del{opacity:1}
+.srv-msg-del:hover{color:var(--bad,#ef4444)}
+
+.srv-inline-emoji{width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin:0 1px}
+.srv-inline-emoji.jumbo{width:44px;height:44px;vertical-align:middle}
+.srv-chat-sticker{width:112px;height:112px;object-fit:contain;display:block;margin-top:4px;border-radius:12px}
+.srv-chat-lottie{width:112px;height:112px;margin-top:4px}
+
+/* Composer */
+.srv-compose-wrap{padding:10px 16px 14px;position:relative}
+.srv-compose{
+  display:flex;align-items:center;gap:8px;
+  background:var(--md-sys-color-surface-container-high, var(--surface));
+  border-radius:24px;padding:6px 10px;
+}
+.srv-compose input{
+  flex:1;min-width:0;border:0;background:transparent;color:var(--text);
+  font:inherit;font-size:14.5px;padding:8px 6px;outline:0;
+}
+.srv-compose-btn{
+  width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--muted);
+  display:grid;place-items:center;cursor:pointer;flex-shrink:0;
+}
+.srv-compose-btn:hover{background:var(--card);color:var(--text)}
+.srv-compose-btn.send{background:var(--primary);color:var(--on-primary)}
+
+/* Pickers (Emoji + Sticker) */
+.srv-popover{
+  position:absolute;
+  bottom:70px;
+  right:18px;
+  width:min(340px, calc(100vw - 32px));
+  max-height:320px;
+  background:var(--card);
+  border:1px solid var(--md-sys-color-outline-variant, var(--surface));
+  border-radius:22px;
+  padding:12px;
+  box-shadow:0 14px 36px rgba(0,0,0,.35);
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  z-index:25;
+}
+.srv-popover.hidden{display:none}
+.srv-pop-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700}
+.srv-pop-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;overflow-y:auto;max-height:240px}
+.srv-pop-item{
+  aspect-ratio:1;border:0;border-radius:12px;background:var(--surface);cursor:pointer;
+  display:grid;place-items:center;padding:5px;transition:transform .12s,background .12s;
+}
+.srv-pop-item:hover{transform:scale(1.08);background:var(--bg)}
+.srv-pop-item img{width:100%;height:100%;object-fit:contain}
+
+/* 4. Right Member List */
+.srv-members{
+  background:var(--md-sys-color-surface-container-low, var(--surface));
+  border-left:1px solid var(--md-sys-color-outline-variant, var(--card));
+  overflow-y:auto;
+  padding:12px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.srv-mem-group{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:10px 8px 4px}
+.srv-mem-row{
+  display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:12px;
+  border:0;background:transparent;color:var(--text);font:inherit;cursor:pointer;width:100%;text-align:left;
+}
+.srv-mem-row:hover{background:var(--card)}
+.srv-mem-av{
+  width:32px;height:32px;border-radius:50%;background:var(--primary);color:var(--on-primary);
+  display:grid;place-items:center;font-size:13px;font-weight:700;background-size:cover;background-position:center;flex-shrink:0;
+}
+.srv-mem-meta{min-width:0;flex:1}
+.srv-mem-name{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px}
+.srv-mem-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Dialogs & Member Profile Banner Card */
+.srv-dlg{
+  border:0;border-radius:28px;padding:0;width:min(94vw,640px);max-height:88dvh;
+  background:var(--bg);color:var(--text);margin:auto;box-shadow:0 20px 60px rgba(0,0,0,.45);overflow:hidden;
+}
+.srv-dlg::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}
+.srv-dlg-inner{padding:20px 22px;display:flex;flex-direction:column;gap:14px;max-height:88dvh;overflow-y:auto}
+.srv-dlg-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.srv-dlg-head h2{margin:0;font-size:20px}
+.srv-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--surface);padding-bottom:10px}
+.srv-tab{padding:7px 14px;border-radius:999px;border:0;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.srv-tab.on{background:var(--primary);color:var(--on-primary)}
+.srv-field{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.srv-field input[type="text"],.srv-field textarea,.srv-field select{
+  background:var(--surface);border:0;border-radius:14px;padding:10px 14px;color:var(--text);font:inherit;outline:0;
+}
+.srv-perm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.srv-perm-item{
+  display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:14px;background:var(--surface);
+  font-size:12.5px;cursor:pointer;
+}
+.srv-perm-item input{margin-top:2px;accent-color:var(--primary)}
+.srv-role-card,.srv-emoji-row,.srv-member-admin-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:16px;background:var(--surface);flex-wrap:wrap;
+}
+
+/* Profile-banner style Member Popout */
+.srv-prof-dlg{width:min(92vw,380px)}
+.srv-prof-banner{height:108px;background:linear-gradient(135deg,var(--primary),var(--card));background-size:cover;background-position:center;position:relative}
+.srv-prof-av{
+  width:76px;height:76px;border-radius:50%;border:5px solid var(--bg);
+  background:var(--primary);color:var(--on-primary);display:grid;place-items:center;
+  font-size:28px;font-weight:800;background-size:cover;background-position:center;
+  position:absolute;left:18px;bottom:-36px;
+}
+.srv-prof-body{padding:44px 20px 20px;display:flex;flex-direction:column;gap:10px}
+
+@media(max-width:1050px){
+  .srv-shell{grid-template-columns:64px 210px 1fr 0px}
+  .srv-members{display:none}
+  .srv-shell.show-members-mob{grid-template-columns:64px 0px 0px 1fr}
+  .srv-shell.show-members-mob .srv-channels,.srv-shell.show-members-mob .srv-chat{display:none}
+  .srv-shell.show-members-mob .srv-members{display:flex}
+}
+@media(max-width:800px){
+  .srv-shell{left:0;grid-template-columns:60px 180px 1fr 0px}
+}
