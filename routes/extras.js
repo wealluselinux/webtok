@@ -923,5 +923,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   require("./mcp")({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, needAdmin, stateOf, safeArr, SECRET, NOTIF_ID });
   require("./tiktok")({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, needAdmin, safeArr });
   require("./servers")({ app, server, db, run, wrap, uidFrom, HttpError, limit, nowIso, SECRET, R2_PUBLIC_URL });
+  require("./multiplayer")({ app, server, db, run, wrap, uidFrom, HttpError, limit, nowIso, SECRET });
 
 };

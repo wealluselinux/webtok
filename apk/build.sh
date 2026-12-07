@@ -29,8 +29,8 @@ mkdir -p build/gen build/classes build/dex
   build/res.zip \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 4 \
-  --version-name 3.0.0
+  --version-code 5 \
+  --version-name 4.0.0
 
 javac -source 11 -target 11 -classpath "$ANDROID_JAR" -d build/classes \
   $(find src -name '*.java') build/gen/com/webtok/app/R.java

@@ -26,15 +26,29 @@ const STK=/\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]/i;
 const STKU=/\[sticker_url:(https?:\/\/[^\]]+)\]/i;
 const VSHARE=/^\[video_share:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 const SINV=/^\[server_invite:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
+const GINV=/^\[game_invite:([^|\]]+)\|([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 function stickerEl(file){const url="/stickers/"+encodeURIComponent(file);if(/\.json$/i.test(file)){const b=document.createElement("div");b.className="stk-box";lottieIn(b,url);return b}const i=document.createElement("img");i.src=url;i.alt="sticker";i.loading="lazy";return i}
 function api(url, opts={}){return fetch(url,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...(opts.headers||{})}}).then(async r=>{const raw=await r.text();let j={};try{j=JSON.parse(raw)}catch{}if(!r.ok||j.error)throw new Error(j.error?.message||j.message||(raw?`HTTP ${r.status}: ${raw.slice(0,140)}`:`HTTP ${r.status} ${r.statusText||"Request failed"}`));return j.data})}
 
 function renderBubbleBody(d, text) {
   const raw = (text || "").trim();
-  const su = STKU.exec(raw), s = STK.exec(raw), vs = VSHARE.exec(raw), si = SINV.exec(raw);
+  const su = STKU.exec(raw), s = STK.exec(raw), vs = VSHARE.exec(raw), si = SINV.exec(raw), gi = GINV.exec(raw);
   d.className = "m";
   d.innerHTML = "";
-  if (si) {
+  if (gi) {
+    const rid = gi[1], gTitle = gi[3] || "Multiplayer Game", noteTxt = gi[4] || "";
+    const card = document.createElement("div");
+    card.className = "vid-share-card";
+    card.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(0,0,0,.18);cursor:default";
+    card.innerHTML = `<div class="vid-share-ic" style="background:var(--primary);color:var(--on-primary)"><span class="ms">sports_esports</span></div>
+      <div style="min-width:0;flex:1">
+        <small style="opacity:.78;font-size:11px;display:block">Multiplayer Game Invite</small>
+        <b style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(gTitle)}</b>
+      </div>
+      <a class="btn sm primary" href="/games#mp=${encodeURIComponent(rid)}" style="flex-shrink:0;text-decoration:none">Join Match</a>`;
+    d.appendChild(card);
+    if (noteTxt) { const note = document.createElement("div"); note.style.marginTop = "6px"; note.textContent = noteTxt; d.appendChild(note); }
+  } else if (si) {
     const code = si[1], srvName = si[2] || "Web Tok Server", noteTxt = si[3] || "";
     const card = document.createElement("div");
     card.className = "vid-share-card";
