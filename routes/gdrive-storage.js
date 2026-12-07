@@ -141,7 +141,7 @@ async function getOrCreateUserFolder(uid, parentFolderId) {
   return cj.id;
 }
 
-async function uploadToGDrive(bufferOrStream, filename, mimeType, contentLength, uid) {
+async function uploadToGDrive(bufferOrStream, filename, mimeType, contentLength, uid, overrideFolderId) {
   const cleanName = String(filename || `video_${Date.now()}.mp4`).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "video.mp4";
   const ct = String(mimeType || "video/mp4").split(";")[0].trim();
   const cLen = Number(contentLength);
@@ -149,7 +149,9 @@ async function uploadToGDrive(bufferOrStream, filename, mimeType, contentLength,
     throw new Error("Video exceeds maximum upload size (105 MB).");
   }
 
-  const folderId = uid ? await getOrCreateUserFolder(uid, cfg().folderId) : cfg().folderId;
+  const folderId = overrideFolderId
+    ? String(overrideFolderId).trim()
+    : (uid ? await getOrCreateUserFolder(uid, cfg().folderId) : cfg().folderId);
   const initHeaders = {
     "Content-Type": "application/json; charset=UTF-8",
     "X-Upload-Content-Type": ct
@@ -386,6 +388,7 @@ module.exports = {
   isGDriveConfigured,
   isGDriveEnabled,
   getAccessToken,
+  gdriveFetch,
   getOrCreateUserFolder,
   uploadToGDrive,
   deleteFromGDrive,

@@ -1030,6 +1030,7 @@ if (require.main === module) {
     console.log("Web Tok running on port " + PORT);
     const self = process.env.RENDER_EXTERNAL_URL;
     if (self) setInterval(() => fetch(self + "/health").catch(() => {}), 10 * 60 * 1000).unref();
+    require("./tools/backup_db").startDailyBackupScheduler(db);
   })).catch(e => { console.error("Startup failed:", e); process.exit(1); });
 }
 module.exports = { app, server, migrate, db };
