@@ -1024,14 +1024,88 @@
   $id("srvEmptyJoin").onclick = () => openJoinServerModal("");
   $id("srvSettingsBtn").onclick = () => state && openServerSettingsModal("overview");
   $id("srvHead").onclick = e => { if (!e.target.closest("button") && state) openServerSettingsModal("overview"); };
-  $id("srvInviteBtn").onclick = () => {
+  async function openInviteFriendsModal() {
     if (!state) return;
-    const link = `${location.origin}/servers#join=${encodeURIComponent(state.server.invite_code)}`;
-    navigator.clipboard?.writeText(link).then(() => {
-      if (window.wtAlert) wtAlert({ title: "Invite Link Copied!", message: `Share this code or link with friends:\n\nCode: ${state.server.invite_code}\n${link}` });
-      else alert(`Invite link copied!\nCode: ${state.server.invite_code}`);
-    }).catch(() => alert(`Invite Code: ${state.server.invite_code}\n${link}`));
-  };
+    const dlg = $id("srvModal");
+    const inviteLink = `${location.origin}/servers#join=${encodeURIComponent(state.server.invite_code)}`;
+    dlg.innerHTML = `<div class="srv-dlg-inner">
+      <div class="srv-dlg-head"><h2>Invite Friends to ${esc(state.server.name)}</h2><button type="button" class="srv-mini-btn" onclick="document.getElementById('srvModal').close()"><span class="ms">close</span></button></div>
+      <div class="srv-field"><label>Optional message</label><input type="text" id="invNote" placeholder="Come hang out in our server!" maxlength="180"></div>
+      <div id="invFriendsList" style="display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto"><div style="color:var(--muted);font-size:13px;padding:10px">Loading your friends…</div></div>
+      <div style="border-top:1px solid var(--surface);padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px;color:var(--muted)">Invite code: <b>${esc(state.server.invite_code)}</b></span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn sm tonal" id="invCopyLink">Copy Invite Link</button>
+          <button type="button" class="btn sm" onclick="document.getElementById('srvModal').close()">Done</button>
+        </div>
+      </div>
+    </div>`;
+    dlg.showModal();
+
+    dlg.querySelector("#invCopyLink").onclick = async () => {
+      try { await navigator.clipboard.writeText(inviteLink); dlg.querySelector("#invCopyLink").textContent = "Copied!"; } catch { alert(inviteLink); }
+    };
+
+    const listEl = dlg.querySelector("#invFriendsList");
+    try {
+      const [a, b] = await Promise.all([
+        sb.from("follows").select("following_id").eq("follower_id", me.id),
+        sb.from("follows").select("follower_id").eq("following_id", me.id)
+      ]);
+      const mine = new Set((a.data || []).map(r => r.following_id));
+      const friendIds = (b.data || []).map(r => r.follower_id).filter(id => mine.has(id));
+      const friends = friendIds.length
+        ? (await sb.from("profiles").select("id,username,display_name,avatar_url").in("id", friendIds)).data || []
+        : [];
+      const memberSet = new Set((state.members || []).map(m => m.user_id));
+
+      if (!friends.length) {
+        listEl.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:10px;text-align:center">No mutual friends yet — follow someone and have them follow you back, or share the invite link below!</div>';
+        return;
+      }
+
+      listEl.innerHTML = "";
+      friends.forEach(f => {
+        const alreadyIn = memberSet.has(f.id);
+        const avStyle = f.avatar_url ? `style="background-image:url(${esc(f.avatar_url)})"` : "";
+        const row = document.createElement("div");
+        row.className = "srv-member-admin-row";
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <div class="srv-mem-av" ${avStyle}>${f.avatar_url ? "" : esc((f.display_name || f.username || "U")[0].toUpperCase())}</div>
+            <div style="min-width:0">
+              <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.display_name || f.username)}</div>
+              <div style="font-size:12px;color:var(--muted)">@${esc(f.username)}</div>
+            </div>
+          </div>
+          <button type="button" class="btn sm ${alreadyIn ? "tonal" : "primary"}" ${alreadyIn ? "disabled" : ""}>${alreadyIn ? "In Server" : "Send Invite"}</button>`;
+        const btn = row.querySelector("button");
+        if (!alreadyIn) {
+          btn.onclick = async () => {
+            btn.disabled = true;
+            btn.textContent = "Sending…";
+            const note = (dlg.querySelector("#invNote").value || "").trim();
+            const safeName = String(state.server.name || "Web Tok Server").replace(/[\r\n\]|]/g, " ").slice(0, 60);
+            const tag = `[server_invite:${state.server.invite_code}|${safeName}]`;
+            const body = note ? `${tag}\n${note}` : tag;
+            const { error } = await sb.from("messages").insert({ sender_id: me.id, recipient_id: f.id, body });
+            if (error) {
+              btn.disabled = false;
+              btn.textContent = "Retry";
+              return;
+            }
+            btn.textContent = "Invited!";
+            btn.className = "btn sm tonal";
+          };
+        }
+        listEl.appendChild(row);
+      });
+    } catch {
+      listEl.innerHTML = '<div style="color:var(--bad,#ef4444);font-size:13px;padding:10px">Could not load friends list.</div>';
+    }
+  }
+
+  $id("srvInviteBtn").onclick = openInviteFriendsModal;
   $id("srvToggleMembers").onclick = () => {
     const sh = $id("srvShell");
     if (window.innerWidth <= 1050) sh.classList.toggle("show-members-mob");
@@ -1073,6 +1147,12 @@
       token = data.session.access_token;
       me = data.session.user;
       connectWs();
+      if (location.hash.startsWith("#s=")) {
+        const sid = decodeURIComponent(location.hash.slice(3)).trim();
+        history.replaceState(null, "", "/servers");
+        await loadServerList(sid || null);
+        return;
+      }
       if (location.hash.startsWith("#join=")) {
         const code = decodeURIComponent(location.hash.slice(6)).trim();
         history.replaceState(null, "", "/servers");
