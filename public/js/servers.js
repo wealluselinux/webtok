@@ -243,7 +243,7 @@
     servers.forEach(s => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "srv-icon-btn" + (s.id === activeServerId ? " act" : "");
+      b.className = "srv-icon-btn" + (s.id === activeServerId ? " act" : "") + (s.icon_url ? " has-img" : "");
       b.title = s.name;
       if (s.icon_url) b.innerHTML = `<img src="${esc(s.icon_url)}" alt="${esc(s.name)}">`;
       else if (s.icon_emoji) b.textContent = s.icon_emoji;
@@ -335,6 +335,16 @@
         box.appendChild(ul);
       }
     });
+
+    if (canManage) {
+      const addChBtn = document.createElement("button");
+      addChBtn.type = "button";
+      addChBtn.className = "srv-ch";
+      addChBtn.style.cssText = "margin-top:10px;background:var(--card);color:var(--primary);justify-content:center;font-size:13px";
+      addChBtn.innerHTML = '<span class="ms" style="font-size:18px">add</span><span>Create Channel</span>';
+      addChBtn.onclick = () => openCreateChannelModal("text");
+      box.appendChild(addChBtn);
+    }
   }
 
   function renderMessageContent(body) {
@@ -367,6 +377,8 @@
     $id("srvChatIcon").textContent = "tag";
     $id("srvChatName").textContent = ch.name;
     $id("srvChatTopic").textContent = ch.topic || "";
+    const editChBtn = $id("srvEditChBtn");
+    if (editChBtn) editChBtn.classList.toggle("hidden", !state.myPerms?.manage_channels);
 
     const mutedNow = !!state.myPerms?.muted || !state.myPerms?.send_messages;
     const inp = $id("srvInput");
@@ -1090,17 +1102,18 @@
             btn.disabled = true;
             btn.textContent = "Sending…";
             const note = (dlg.querySelector("#invNote").value || "").trim();
-            const safeName = String(state.server.name || "Web Tok Server").replace(/[\r\n\]|]/g, " ").slice(0, 60);
-            const tag = `[server_invite:${state.server.invite_code}|${safeName}]`;
-            const body = note ? `${tag}\n${note}` : tag;
-            const { error } = await sb.from("messages").insert({ sender_id: me.id, recipient_id: f.id, body });
-            if (error) {
+            try {
+              await api(`/api/servers/${encodeURIComponent(activeServerId)}/send-invite`, {
+                method: "POST",
+                body: { recipientId: f.id, note }
+              });
+              btn.textContent = "Invited!";
+              btn.className = "btn sm tonal";
+            } catch (err) {
               btn.disabled = false;
               btn.textContent = "Retry";
-              return;
+              btn.title = err.message || "Could not send invite";
             }
-            btn.textContent = "Invited!";
-            btn.className = "btn sm tonal";
           };
         }
         listEl.appendChild(row);
@@ -1110,6 +1123,34 @@
     }
   }
 
+  function openEditChannelModal() {
+    if (!state || !activeChannelId) return;
+    const ch = state.channels.find(c => c.id === activeChannelId);
+    if (!ch) return;
+    const dlg = $id("srvModal");
+    dlg.innerHTML = `<div class="srv-dlg-inner">
+      <div class="srv-dlg-head"><h2>Edit Channel</h2><button type="button" class="srv-mini-btn" onclick="document.getElementById('srvModal').close()"><span class="ms">close</span></button></div>
+      <div class="srv-field"><label>Channel Name</label><input type="text" id="ecName" value="${esc(ch.name)}" maxlength="40"></div>
+      <div class="srv-field"><label>Channel Topic (shown at the top)</label><input type="text" id="ecTopic" value="${esc(ch.topic || "")}" placeholder="Describe this channel…" maxlength="140"></div>
+      <div id="ecErr" style="color:var(--bad,#ef4444);font-size:13px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn sm" onclick="document.getElementById('srvModal').close()">Cancel</button>
+        <button type="button" class="btn primary" id="ecSave">Save</button>
+      </div>
+    </div>`;
+    dlg.showModal();
+    dlg.querySelector("#ecSave").onclick = async () => {
+      const name = dlg.querySelector("#ecName").value.trim();
+      const topic = dlg.querySelector("#ecTopic").value.trim();
+      try {
+        await api(`/api/servers/${encodeURIComponent(activeServerId)}/channels/${encodeURIComponent(ch.id)}`, { method: "PATCH", body: { name, topic } });
+        dlg.close();
+        await loadServer(activeServerId, true);
+      } catch (e) { dlg.querySelector("#ecErr").textContent = e.message; }
+    };
+  }
+
+  $id("srvEditChBtn").onclick = openEditChannelModal;
   $id("srvInviteBtn").onclick = openInviteFriendsModal;
   $id("srvToggleMembers").onclick = () => {
     const sh = $id("srvShell");

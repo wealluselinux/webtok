@@ -210,7 +210,10 @@ module.exports = function mountServers({ app, server, db, run, wrap, uidFrom, Ht
     const ts = nowIso();
     const inviteCode = makeInviteCode();
     const chGen = crypto.randomUUID();
+    const chAnn = crypto.randomUUID();
+    const chMemes = crypto.randomUUID();
     const chVoice = crypto.randomUUID();
+    const chHangout = crypto.randomUUID();
     const roleMod = crypto.randomUUID();
     const roleMuted = crypto.randomUUID();
 
@@ -229,7 +232,19 @@ module.exports = function mountServers({ app, server, db, run, wrap, uidFrom, Ht
       },
       {
         sql: "INSERT INTO wt_server_channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)",
-        args: [chVoice, id, "General Voice", "voice", null, 1, ts]
+        args: [chAnn, id, "announcements", "text", "Server news and updates", 1, ts]
+      },
+      {
+        sql: "INSERT INTO wt_server_channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)",
+        args: [chMemes, id, "memes", "text", "Drop memes, stickers, and custom emojis", 2, ts]
+      },
+      {
+        sql: "INSERT INTO wt_server_channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)",
+        args: [chVoice, id, "General Voice", "voice", null, 3, ts]
+      },
+      {
+        sql: "INSERT INTO wt_server_channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)",
+        args: [chHangout, id, "Hangout Voice", "voice", null, 4, ts]
       },
       {
         sql: "INSERT INTO wt_server_roles (id, server_id, name, color, permissions, position, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -397,7 +412,7 @@ module.exports = function mountServers({ app, server, db, run, wrap, uidFrom, Ht
     if (name.length < 1) throw new HttpError(400, "Enter a channel name.");
     const topic = String(req.body?.topic || "").trim().slice(0, 140) || null;
     const countRow = (await run("SELECT COUNT(*) AS c FROM wt_server_channels WHERE server_id = ?", [sid]))[0];
-    if (Number(countRow?.c || 0) >= 50) throw new HttpError(400, "Channel limit (50) reached.");
+    if (Number(countRow?.c || 0) >= 100) throw new HttpError(400, "Channel limit (100) reached.");
     const cid = crypto.randomUUID(), ts = nowIso();
     await db.execute({
       sql: "INSERT INTO wt_server_channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -405,6 +420,46 @@ module.exports = function mountServers({ app, server, db, run, wrap, uidFrom, Ht
     });
     broadcastServer(sid, { type: "server_update", serverId: sid });
     return { data: { id: cid, server_id: sid, name, type, topic, position: Number(countRow?.c || 0), created_at: ts }, error: null };
+  }));
+
+  app.patch("/api/servers/:id/channels/:cid", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const sid = String(req.params.id || ""), cid = String(req.params.cid || "");
+    const srv = await requireServerMember(sid, uid);
+    const perms = await getMemberPerms(sid, uid, srv);
+    if (!perms.manage_channels) throw new HttpError(403, "You need Manage Channels permission.");
+    const ch = (await run("SELECT * FROM wt_server_channels WHERE id = ? AND server_id = ?", [cid, sid]))[0];
+    if (!ch) throw new HttpError(404, "Channel not found.");
+    let name = req.body?.name !== undefined ? String(req.body.name || "").trim().slice(0, 40) : ch.name;
+    if (ch.type === "text") name = name.toLowerCase().replace(/[^a-z0-9-_ ]/g, "").replace(/\s+/g, "-").slice(0, 40);
+    if (name.length < 1) throw new HttpError(400, "Enter a channel name.");
+    const topic = req.body?.topic !== undefined ? (String(req.body.topic || "").trim().slice(0, 140) || null) : ch.topic;
+    await db.execute({ sql: "UPDATE wt_server_channels SET name = ?, topic = ? WHERE id = ? AND server_id = ?", args: [name, topic, cid, sid] });
+    broadcastServer(sid, { type: "server_update", serverId: sid });
+    return { data: { ...ch, name, topic }, error: null };
+  }));
+
+  app.post("/api/servers/:id/send-invite", limit(60, 60000), wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const sid = String(req.params.id || "");
+    const srv = await requireServerMember(sid, uid);
+    const recipientId = String(req.body?.recipientId || "").trim();
+    if (!recipientId || recipientId === uid) throw new HttpError(400, "Invalid recipient.");
+    if ((await run("SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)", [uid, recipientId, recipientId, uid])).length) {
+      throw new HttpError(403, "Cannot message this user.");
+    }
+    const f = await run("SELECT COUNT(*) n FROM follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)", [uid, recipientId, recipientId, uid]);
+    if (Number(f[0]?.n || 0) < 2) throw new HttpError(403, "You can only send invites to mutual friends.");
+    const note = String(req.body?.note || "").trim().slice(0, 180);
+    const safeName = String(srv.name || "Web Tok Server").replace(/[\r\n\]|]/g, " ").slice(0, 60);
+    const tag = `[server_invite:${srv.invite_code}|${safeName}]`;
+    const body = note ? `${tag}\n${note}` : tag;
+    const mid = crypto.randomUUID(), ts = nowIso();
+    await db.execute({
+      sql: "INSERT INTO messages (id, sender_id, recipient_id, body, created_at) VALUES (?,?,?,?,?)",
+      args: [mid, uid, recipientId, body, ts]
+    });
+    return { data: { id: mid, recipient_id: recipientId }, error: null };
   }));
 
   app.delete("/api/servers/:id/channels/:cid", wrap(async req => {
