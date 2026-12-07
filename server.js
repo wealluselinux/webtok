@@ -434,6 +434,15 @@ app.get("/privacy", (_q, res) => {
   }
 });
 
+app.get(["/apk/webtok.apk", "/api/webtok.apk"], (_q, res) => {
+  const apkPath = path.join(__dirname, "apk", "webtok.apk");
+  if (!fs.existsSync(apkPath)) return res.status(404).json({ error: { message: "APK not found" } });
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader("Content-Disposition", 'attachment; filename="WebTok.apk"');
+  res.setHeader("Cache-Control", "no-cache");
+  res.sendFile(apkPath);
+});
+
 require("./routes/extras")({ app, server, db, run, wrap, uidFrom, HttpError, limit, weakPassword, nowIso, removeFromR2 });
 mountGDriveRoutes({ app, uidFrom, HttpError, limit });
 require("./routes/dev-oauth")({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, JWT_SECRET });

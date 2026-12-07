@@ -1,140 +1,265 @@
 package com.webtok.app;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
+import android.view.Window;
+import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
-/** Web Tok Native: Material You shell with bottom navigation (Feed, Messages, Profile, More). */
-public class MainActivity extends Activity {
-    private static final String[] ICON = {"play_circle", "chat_bubble", "account_circle", "menu"};
-    private static final String[] LABEL = {"Feed", "Messages", "Profile", "More"};
+import java.util.ArrayList;
+import java.util.List;
 
-    private FrameLayout content;
-    private LinearLayout nav;
-    private final Screen[] screens = new Screen[4];
-    private final TextView[] pills = new TextView[4];
-    private int current = -1;
+public class MainActivity extends Activity {
+    private static final String HOME_URL = "https://webtok-nqo1.onrender.com/";
+    private static final int FILE_CHOOSER_REQ = 1001;
+    private static final int MEDIA_PERM_REQ = 1002;
+
+    private WebView webView;
+    private ProgressBar progressBar;
+    private LinearLayout errorBox;
+    private ValueCallback<Uri[]> filePathCallback;
+    private PermissionRequest pendingWebPerm;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window win = getWindow();
+        win.setStatusBarColor(Color.parseColor("#141218"));
+        win.setNavigationBarColor(Color.parseColor("#141218"));
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#141218"));
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#141218"));
+        root.addView(webView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams pbLp = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, 8, Gravity.TOP
+        );
+        root.addView(progressBar, pbLp);
+
+        errorBox = new LinearLayout(this);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setGravity(Gravity.CENTER);
+        errorBox.setPadding(64, 64, 64, 64);
+        errorBox.setBackgroundColor(Color.parseColor("#141218"));
+        errorBox.setVisibility(View.GONE);
+
+        TextView errTitle = new TextView(this);
+        errTitle.setText("Can't connect to Web Tok");
+        errTitle.setTextColor(Color.WHITE);
+        errTitle.setTextSize(20);
+        errTitle.setGravity(Gravity.CENTER);
+        errorBox.addView(errTitle);
+
+        TextView errSub = new TextView(this);
+        errSub.setText("Check your internet connection and try again.");
+        errSub.setTextColor(Color.parseColor("#CAC4D0"));
+        errSub.setTextSize(14);
+        errSub.setGravity(Gravity.CENTER);
+        errSub.setPadding(0, 16, 0, 36);
+        errorBox.addView(errSub);
+
+        Button retryBtn = new Button(this);
+        retryBtn.setText("Retry");
+        retryBtn.setOnClickListener(v -> {
+            errorBox.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            webView.reload();
+        });
+        errorBox.addView(retryBtn);
+        root.addView(errorBox, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        setContentView(root);
+
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(false);
+        s.setSupportMultipleWindows(false);
+        s.setUserAgentString(s.getUserAgentString() + " WebTokApp/3.0");
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return false;
+                String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                if (!scheme.equals("http") && !scheme.equals("https")) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+                    return true;
+                }
+                if (host.endsWith("onrender.com") || host.endsWith("work.gd") || host.endsWith("google.com") || host.endsWith("googleapis.com") || host.endsWith("gstatic.com")) {
+                    return false;
+                }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                progressBar.setVisibility(View.GONE);
+                CookieManager.getInstance().flush();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    webView.setVisibility(View.GONE);
+                    errorBox.setVisibility(View.VISIBLE);
+                }
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (newProgress < 100) {
+                    progressBar.setVisibility(View.VISIBLE);
+                    progressBar.setProgress(newProgress);
+                } else {
+                    progressBar.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = cb;
+                try {
+                    Intent intent = params.createIntent();
+                    if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(intent, FILE_CHOOSER_REQ);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    List<String> needed = new ArrayList<>();
+                    for (String res : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            needed.add(Manifest.permission.RECORD_AUDIO);
+                        }
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                            && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                            needed.add(Manifest.permission.CAMERA);
+                        }
+                    }
+                    if (!needed.isEmpty()) {
+                        pendingWebPerm = request;
+                        requestPermissions(needed.toArray(new String[0]), MEDIA_PERM_REQ);
+                    } else {
+                        request.grant(request.getResources());
+                    }
+                });
+            }
+        });
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState);
+        } else {
+            webView.loadUrl(HOME_URL);
+        }
+    }
 
     @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        Api.init(this);
-        Ui.init(this);
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        applySystemBars();
-        if (Api.signedIn()) {
-            showMain();
-            Ui.syncThemeFromServer(this, this::recreateTheme);
-        } else {
-            showAuth();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int n = data.getClipData().getItemCount();
+                    results = new Uri[n];
+                    for (int i = 0; i < n; i++) results[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    results = new Uri[]{ data.getData() };
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+            return;
         }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
-    private void applySystemBars() {
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.CONT);
-        int flags = 0;
-        if (!Ui.dark) {
-            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == MEDIA_PERM_REQ && pendingWebPerm != null) {
+            boolean allOk = true;
+            for (int r : grantResults) if (r != PackageManager.PERMISSION_GRANTED) allOk = false;
+            if (allOk) pendingWebPerm.grant(pendingWebPerm.getResources());
+            else pendingWebPerm.deny();
+            pendingWebPerm = null;
+            return;
         }
-        getWindow().getDecorView().setSystemUiVisibility(flags);
-    }
-
-    void recreateTheme() {
-        applySystemBars();
-        if (Api.signedIn()) {
-            int keep = current >= 0 ? current : 0;
-            showMain();
-            select(keep);
-        } else {
-            showAuth();
-        }
-    }
-
-    private void showAuth() {
-        setContentView(new AuthView(this, this::showMain));
-    }
-
-    private void showMain() {
-        for (int i = 0; i < screens.length; i++) screens[i] = null;
-        current = -1;
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
-        content = new FrameLayout(this);
-        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        nav = new LinearLayout(this);
-        nav.setBackgroundColor(Ui.CONT);
-        nav.setPadding(Ui.dp(8), Ui.dp(10), Ui.dp(8), Ui.dp(12));
-        for (int i = 0; i < 4; i++) {
-            final int idx = i;
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            TextView pill = Ui.icon(this, ICON[i], 22, Ui.MUTED);
-            pill.setWidth(Ui.dp(64));
-            pill.setHeight(Ui.dp(32));
-            pills[i] = pill;
-            TextView lbl = Ui.text(this, LABEL[i], 12, Ui.MUTED, true);
-            lbl.setPadding(0, Ui.dp(4), 0, 0);
-            lbl.setTag("lbl");
-            item.addView(pill);
-            item.addView(lbl);
-            item.setOnClickListener(v -> select(idx));
-            nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
-        setContentView(root);
-        select(0);
-    }
-
-    private Screen make(int i) {
-        switch (i) {
-            case 0: return new FeedView(this);
-            case 1: return new MessagesView(this);
-            case 2: return new ProfileView(this);
-            default: return new MoreView(this);
-        }
-    }
-
-    private void select(int i) {
-        if (current == i) return;
-        if (current >= 0 && screens[current] != null) screens[current].onHide();
-        if (screens[i] == null) screens[i] = make(i);
-        content.removeAllViews();
-        content.addView(screens[i].view(), new FrameLayout.LayoutParams(-1, -1));
-        current = i;
-        screens[i].onShow();
-        for (int k = 0; k < 4; k++) {
-            boolean on = k == i;
-            pills[k].setBackground(Ui.round(on ? Ui.SCONT : Color.TRANSPARENT, 16));
-            pills[k].setTextColor(on ? Ui.ON_SCONT : Ui.MUTED);
-            View parent = (View) pills[k].getParent();
-            ((TextView) parent.findViewWithTag("lbl")).setTextColor(on ? Ui.TEXT : Ui.MUTED);
-        }
-    }
-
-    void signOut() {
-        Api.signOut();
-        showAuth();
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override
     public void onBackPressed() {
-        if (current >= 0 && screens[current] != null && screens[current].onBack()) return;
-        if (current > 0) { select(0); return; }
-        super.onBackPressed();
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
     }
 
-    @Override protected void onPause() { super.onPause(); if (current >= 0 && screens[current] != null) screens[current].onHide(); }
-    @Override protected void onResume() { super.onResume(); if (current >= 0 && screens[current] != null) screens[current].onShow(); }
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (webView != null) webView.saveState(outState);
+    }
 }
