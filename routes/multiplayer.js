@@ -105,7 +105,8 @@ module.exports = function mountMultiplayer({ app, server, db, run, wrap, uidFrom
 
   /* ---------- WebSocket Matchmaking & Game Sync (/ws/games) ---------- */
   if (server) {
-    const wss = new WebSocketServer({ server, path: "/ws/games" });
+    const wss = server._wtWsRoutes ? new WebSocketServer({ noServer: true }) : new WebSocketServer({ server, path: "/ws/games" });
+    if (server._wtWsRoutes) server._wtWsRoutes.set("/ws/games", wss);
     wss.on("connection", async (ws, req) => {
       let uid = null;
       try {

@@ -676,7 +676,8 @@ module.exports = function mountServers({ app, server, db, run, wrap, uidFrom, Ht
 
   /* ---------- WebSocket Server (/ws/servers) ---------- */
   if (server) {
-    const wss = new WebSocketServer({ server, path: "/ws/servers" });
+    const wss = server._wtWsRoutes ? new WebSocketServer({ noServer: true }) : new WebSocketServer({ server, path: "/ws/servers" });
+    if (server._wtWsRoutes) server._wtWsRoutes.set("/ws/servers", wss);
     wss.on("connection", async (ws, req) => {
       let uid = null;
       try {

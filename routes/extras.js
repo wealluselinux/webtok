@@ -913,6 +913,18 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
     return { data: { id, score: aiScore, sentToStaff, summary: aiSummary }, error: null };
   }));
 
+  if (server && !server._wtWsRoutes) {
+    const routes = new Map();
+    server._wtWsRoutes = routes;
+    server.on("upgrade", (req, socket, head) => {
+      let pathname = "";
+      try { pathname = new URL(req.url || "", "http://localhost").pathname; } catch {}
+      const target = routes.get(pathname);
+      if (!target) { socket.destroy(); return; }
+      target.handleUpgrade(req, socket, head, ws => target.emit("connection", ws, req));
+    });
+  }
+
   const { touchPresence, notifyNewMessageAndMentions, requireMember } = require("./groups")({ app, server, db, run, wrap, uidFrom, HttpError, nowIso, stateOf, SECRET, NOTIF_ID, AI_ID });
   const { needAdmin, log } = require("./admin")({ app, db, run, wrap, HttpError, limit, nowIso, forget, safeArr, removeFromR2, RESTRICTIONS, NOTIF_ID });
 

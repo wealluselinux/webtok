@@ -303,7 +303,8 @@ module.exports = function mountGroups({ app, server, db, run, wrap, uidFrom, Htt
   }
 
   if (server) {
-    const wss = new WebSocketServer({ server, path: "/ws" });
+    const wss = server._wtWsRoutes ? new WebSocketServer({ noServer: true }) : new WebSocketServer({ server, path: "/ws" });
+    if (server._wtWsRoutes) server._wtWsRoutes.set("/ws", wss);
     wss.on("connection", async (ws, req) => {
       let uid = null, currentGroup = null;
       try {
