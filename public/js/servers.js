@@ -51,10 +51,15 @@
     const ct = file.type || "image/png";
     const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
     const p = `${me.id}/${prefix}-${Date.now()}.${ext}`;
-    const pre = await api("/api/storage/presign", {
+    const preRes = await fetch("/api/storage/presign", {
       method: "POST",
-      body: { bucket: "avatars", path: p, contentType: ct }
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ bucket: "avatars", path: p, contentType: ct })
     });
+    const pre = await preRes.json().catch(() => ({}));
+    if (!preRes.ok || pre.error || !pre.uploadUrl) {
+      throw new Error(pre.error?.message || "Could not start image upload.");
+    }
     const putHeaders = { "Content-Type": ct };
     if (pre.provider === "gdrive") putHeaders.Authorization = "Bearer " + token;
     const up = await fetch(pre.uploadUrl, { method: "PUT", headers: putHeaders, body: file });
