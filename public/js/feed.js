@@ -13,7 +13,7 @@ async function listVideos() {
   if (!sb) return [];
   let { data: vids, error } = await sb
     .from("videos")
-    .select("id, user_id, title, description, captions, video_url, orientation, hashtags, created_at")
+    .select("id, user_id, title, description, captions, video_url, orientation, hashtags, media_type, photos, created_at")
     .order("created_at", { ascending: false });
   if (error) {
     const res = await sb
@@ -59,6 +59,8 @@ async function listVideos() {
     description: v.description || "",
     captions: v.captions || "",
     src: v.video_url,
+    media_type: v.media_type || "video",
+    photos: Array.isArray(v.photos) ? v.photos : [],
     orientation: v.orientation || null,
     hashtags: v.hashtags || [],
     sound: soundMap[v.id] || null,
@@ -78,7 +80,8 @@ function toggleFeedSound() {
     if (snd) {
       if (vid) vid.muted = true;
       snd.muted = muted;
-      if (!muted && vid && !vid.paused) snd.play().catch(() => {});
+      const isActivePhoto = sl.dataset.mediaType === "photo" && sl.dataset.active === "1";
+      if (!muted && ((vid && !vid.paused) || isActivePhoto)) snd.play().catch(() => {});
     } else if (vid) {
       vid.muted = muted;
     }
@@ -233,13 +236,31 @@ function slide(v) {
   s.className = "slide";
   s.dataset.vid = v.id;
   if (v.sound?.title) s.dataset.soundTitle = v.sound.title;
+  const photos = (Array.isArray(v.photos) && v.photos.length) ? v.photos : (v.src ? [v.src] : []);
+  const isPhoto = v.media_type === "photo" || (Array.isArray(v.photos) && v.photos.length > 0) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(v.src || "");
+  s.dataset.mediaType = isPhoto ? "photo" : "video";
+
   const by = v.username ? `<small><a href="/profile?u=${encodeURIComponent(v.username)}">@${escapeHtml(v.username)}</a></small>` : "";
   const orientClass = v.orientation === "landscape" || v.orientation === "square" ? " " + v.orientation : "";
   const sndHtml = v.sound?.audio_url ? `<audio class="wt-vid-snd" loop preload="none" src="${escapeHtml(v.sound.audio_url)}"></audio>` : "";
-  s.innerHTML = `<div class="player${orientClass}"><video playsinline muted preload="none"></video><div class="cap"><span class="cap-t"></span>${by}</div></div>
+  const mediaHtml = isPhoto
+    ? `<div class="wt-photo-stage" style="position:relative;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden">
+         <img class="wt-photo-img" alt="${escapeHtml(v.name || "Photo")}" style="width:100%;height:100%;object-fit:contain;display:block;user-select:none">
+         ${photos.length > 1 ? `
+           <button type="button" class="wt-ph-nav wt-ph-prev" aria-label="Previous photo" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);z-index:4;width:36px;height:36px;border-radius:999px;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;cursor:pointer"><span class="ms">chevron_left</span></button>
+           <button type="button" class="wt-ph-nav wt-ph-next" aria-label="Next photo" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);z-index:4;width:36px;height:36px;border-radius:999px;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;cursor:pointer"><span class="ms">chevron_right</span></button>
+           <div class="wt-ph-dots" style="position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:5px;background:rgba(0,0,0,.45);padding:5px 10px;border-radius:999px">
+             ${photos.map((_, idx) => `<span class="wt-ph-dot" data-i="${idx}" style="width:7px;height:7px;border-radius:999px;background:${idx === 0 ? "#fff" : "rgba(255,255,255,.4)"};cursor:pointer;transition:background .15s"></span>`).join("")}
+           </div>
+           <div class="wt-ph-count" style="position:absolute;top:14px;right:14px;z-index:4;background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px">1 / ${photos.length}</div>
+         ` : ""}
+       </div>`
+    : `<video playsinline muted preload="none"></video>`;
+
+  s.innerHTML = `<div class="player${orientClass}">${mediaHtml}<div class="cap"><span class="cap-t"></span>${by}</div></div>
     ${sndHtml}
-    <div class="vid-seek-wrap">
-      <input type="range" class="vid-seek" min="0" max="1000" value="0" aria-label="Seek video">
+    <div class="vid-seek-wrap"${isPhoto && !sndHtml ? ' style="display:none"' : ""}>
+      <input type="range" class="vid-seek" min="0" max="1000" value="0" aria-label="Seek">
       <span class="vid-time">0:00 / 0:00</span>
     </div>
     <div class="sound-left">
@@ -258,42 +279,117 @@ function slide(v) {
   const timeEl = s.querySelector(".vid-time");
   let scrubbing = false;
 
-  vid.dataset.src = v.src;
-  vid.loop = getFeedPrefs().vidLoop !== false;
-  if (sndEl) sndEl.loop = vid.loop;
-  vid.onloadedmetadata = () => {
-    if (!v.orientation) {
-      if (vid.videoWidth > vid.videoHeight * 1.15) player.classList.add("landscape");
-      else if (Math.abs(vid.videoWidth - vid.videoHeight) <= vid.videoWidth * 0.15) player.classList.add("square");
+  if (isPhoto) {
+    const imgEl = s.querySelector(".wt-photo-img");
+    const countEl = s.querySelector(".wt-ph-count");
+    const dots = [...s.querySelectorAll(".wt-ph-dot")];
+    let pIdx = 0, autoTimer = null, photoPaused = false;
+    const showPhoto = idx => {
+      pIdx = ((idx % photos.length) + photos.length) % photos.length;
+      if (imgEl) imgEl.src = photos[pIdx];
+      if (countEl) countEl.textContent = `${pIdx + 1} / ${photos.length}`;
+      dots.forEach((d, i) => { d.style.background = i === pIdx ? "#fff" : "rgba(255,255,255,.4)"; });
+    };
+    if (imgEl) {
+      imgEl.dataset.src = photos[0] || "";
+      imgEl.onload = () => {
+        if (!v.orientation) {
+          if (imgEl.naturalWidth > imgEl.naturalHeight * 1.15) player.classList.add("landscape");
+          else if (Math.abs(imgEl.naturalWidth - imgEl.naturalHeight) <= imgEl.naturalWidth * 0.15) player.classList.add("square");
+        }
+      };
+      imgEl.onclick = () => {
+        photoPaused = !photoPaused;
+        if (sndEl) {
+          if (photoPaused) sndEl.pause();
+          else { sndEl.muted = muted; sndEl.play().catch(() => {}); }
+        }
+      };
     }
-    timeEl.textContent = `${fmtVidTime(vid.currentTime)} / ${fmtVidTime(vid.duration)}`;
-  };
-  vid.onplay = () => {
+    const prevBtn = s.querySelector(".wt-ph-prev");
+    const nextBtn = s.querySelector(".wt-ph-next");
+    if (prevBtn) prevBtn.onclick = e => { e.stopPropagation(); showPhoto(pIdx - 1); };
+    if (nextBtn) nextBtn.onclick = e => { e.stopPropagation(); showPhoto(pIdx + 1); };
+    dots.forEach(d => { d.onclick = e => { e.stopPropagation(); showPhoto(Number(d.dataset.i) || 0); }; });
+
+    s._photoActivate = () => {
+      s.dataset.active = "1";
+      photoPaused = false;
+      if (imgEl && !imgEl.src && photos[0]) showPhoto(0);
+      if (sndEl) {
+        sndEl.loop = getFeedPrefs().vidLoop !== false;
+        sndEl.muted = muted;
+        if (getFeedPrefs().vidAutoplay !== false) sndEl.play().catch(() => {});
+      }
+      if (photos.length > 1) {
+        clearInterval(autoTimer);
+        autoTimer = setInterval(() => { if (!photoPaused) showPhoto(pIdx + 1); }, 3500);
+      }
+    };
+    s._photoDeactivate = () => {
+      s.dataset.active = "0";
+      clearInterval(autoTimer);
+      autoTimer = null;
+      if (sndEl) { sndEl.pause(); sndEl.currentTime = 0; }
+    };
     if (sndEl) {
-      vid.muted = true;
-      sndEl.muted = muted;
-      if (isFinite(sndEl.duration) && sndEl.duration > 0) sndEl.currentTime = vid.currentTime % sndEl.duration;
-      sndEl.play().catch(() => {});
+      sndEl.onloadedmetadata = () => {
+        timeEl.textContent = `${fmtVidTime(sndEl.currentTime)} / ${fmtVidTime(sndEl.duration)}`;
+      };
+      sndEl.ontimeupdate = () => {
+        if (scrubbing || !isFinite(sndEl.duration) || sndEl.duration <= 0) return;
+        seek.value = Math.round((sndEl.currentTime / sndEl.duration) * 1000);
+        timeEl.textContent = `${fmtVidTime(sndEl.currentTime)} / ${fmtVidTime(sndEl.duration)}`;
+      };
+      seek.oninput = () => {
+        scrubbing = true;
+        if (isFinite(sndEl.duration) && sndEl.duration > 0) {
+          const target = (seek.value / 1000) * sndEl.duration;
+          sndEl.currentTime = target;
+          timeEl.textContent = `${fmtVidTime(target)} / ${fmtVidTime(sndEl.duration)}`;
+        }
+      };
+      seek.onchange = () => { scrubbing = false; };
     }
-  };
-  vid.onpause = () => {
-    if (sndEl) sndEl.pause();
-  };
-  vid.ontimeupdate = () => {
-    if (scrubbing || !isFinite(vid.duration) || vid.duration <= 0) return;
-    seek.value = Math.round((vid.currentTime / vid.duration) * 1000);
-    timeEl.textContent = `${fmtVidTime(vid.currentTime)} / ${fmtVidTime(vid.duration)}`;
-  };
-  seek.oninput = () => {
-    scrubbing = true;
-    if (isFinite(vid.duration) && vid.duration > 0) {
-      const target = (seek.value / 1000) * vid.duration;
-      vid.currentTime = target;
-      if (sndEl && isFinite(sndEl.duration) && sndEl.duration > 0) sndEl.currentTime = target % sndEl.duration;
-      timeEl.textContent = `${fmtVidTime(target)} / ${fmtVidTime(vid.duration)}`;
-    }
-  };
-  seek.onchange = () => { scrubbing = false; };
+  } else {
+    vid.dataset.src = v.src;
+    vid.loop = getFeedPrefs().vidLoop !== false;
+    if (sndEl) sndEl.loop = vid.loop;
+    vid.onloadedmetadata = () => {
+      if (!v.orientation) {
+        if (vid.videoWidth > vid.videoHeight * 1.15) player.classList.add("landscape");
+        else if (Math.abs(vid.videoWidth - vid.videoHeight) <= vid.videoWidth * 0.15) player.classList.add("square");
+      }
+      timeEl.textContent = `${fmtVidTime(vid.currentTime)} / ${fmtVidTime(vid.duration)}`;
+    };
+    vid.onplay = () => {
+      if (sndEl) {
+        vid.muted = true;
+        sndEl.muted = muted;
+        if (isFinite(sndEl.duration) && sndEl.duration > 0) sndEl.currentTime = vid.currentTime % sndEl.duration;
+        sndEl.play().catch(() => {});
+      }
+    };
+    vid.onpause = () => {
+      if (sndEl) sndEl.pause();
+    };
+    vid.ontimeupdate = () => {
+      if (scrubbing || !isFinite(vid.duration) || vid.duration <= 0) return;
+      seek.value = Math.round((vid.currentTime / vid.duration) * 1000);
+      timeEl.textContent = `${fmtVidTime(vid.currentTime)} / ${fmtVidTime(vid.duration)}`;
+    };
+    seek.oninput = () => {
+      scrubbing = true;
+      if (isFinite(vid.duration) && vid.duration > 0) {
+        const target = (seek.value / 1000) * vid.duration;
+        vid.currentTime = target;
+        if (sndEl && isFinite(sndEl.duration) && sndEl.duration > 0) sndEl.currentTime = target % sndEl.duration;
+        timeEl.textContent = `${fmtVidTime(target)} / ${fmtVidTime(vid.duration)}`;
+      }
+    };
+    seek.onchange = () => { scrubbing = false; };
+    vid.onclick = () => vid.paused ? vid.play() : vid.pause();
+  }
 
   s.querySelector(".cap-t").textContent = v.name;
   if (v.description) {
@@ -316,7 +412,6 @@ function slide(v) {
     v.hashtags.forEach(t => { const a = document.createElement("a"); a.href = "/scroll#search=" + encodeURIComponent("#" + t); a.textContent = "#" + t; tg.appendChild(a); });
     s.querySelector(".cap").appendChild(tg);
   }
-  vid.onclick = () => vid.paused ? vid.play() : vid.pause();
   s.querySelector(".sound-left").onclick = e => { if (e.target.closest("button")) toggleFeedSound(); };
   s.querySelector(".rail").onclick = e => {
     const b = e.target.closest("button");
@@ -367,6 +462,17 @@ async function loadFeed() {
     obs = new IntersectionObserver(es => es.forEach(e => {
       const v = e.target.querySelector("video");
       const snd = e.target.querySelector(".wt-vid-snd");
+      if (e.target.dataset.mediaType === "photo") {
+        if (e.isIntersecting) {
+          if (typeof e.target._photoActivate === "function") e.target._photoActivate();
+          activeVid = e.target.dataset.vid;
+          trackView(activeVid);
+        } else {
+          if (typeof e.target._photoDeactivate === "function") e.target._photoDeactivate();
+        }
+        return;
+      }
+      if (!v) return;
       if (e.isIntersecting) {
         if (!v.src && v.dataset.src) v.src = v.dataset.src;
         v.preload = "auto";
@@ -391,8 +497,11 @@ async function loadFeed() {
       }
     }), { threshold: .7 });
     const near = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
       const v = e.target.querySelector("video");
-      if (e.isIntersecting && v && !v.src && v.dataset.src) { v.preload = "metadata"; v.src = v.dataset.src; }
+      if (v && !v.src && v.dataset.src) { v.preload = "metadata"; v.src = v.dataset.src; }
+      const img = e.target.querySelector(".wt-photo-img");
+      if (img && !img.src && img.dataset.src) img.src = img.dataset.src;
     }), { root: feed, rootMargin: "100% 0px 100% 0px" });
     vids.forEach(v => { const s = slide(v); feed.appendChild(s); obs.observe(s); near.observe(s); });
     if (location.hash.startsWith("#v=")) {

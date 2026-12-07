@@ -292,7 +292,7 @@ async function loadAccountData() {
   $("acct-content").innerHTML = '<div class="empty-box">Loading…</div>';
   try {
     const [postedRes, myLikesRes, myCmtsRes, followingRes, followersRes] = await Promise.all([
-      sb.from("videos").select("id, title, video_url, storage_path, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
+      sb.from("videos").select("id, title, video_url, storage_path, media_type, photos, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
       isMe ? sb.from("likes").select("video_id").eq("user_id", targetId) : Promise.resolve({ data: [] }),
       sb.from("comments").select("id, video_id, text, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
       sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", targetId),
@@ -307,7 +307,7 @@ async function loadAccountData() {
     const [allLikesRes, allCmtsRes, likedVidsRes] = await Promise.all([
       allRelevantIds.length ? sb.from("likes").select("video_id").in("video_id", allRelevantIds) : { data: [] },
       allRelevantIds.length ? sb.from("comments").select("video_id").in("video_id", allRelevantIds) : { data: [] },
-      allRelevantIds.length ? sb.from("videos").select("id, title, video_url, created_at").in("id", allRelevantIds) : { data: [] }
+      allRelevantIds.length ? sb.from("videos").select("id, title, video_url, media_type, photos, created_at").in("id", allRelevantIds) : { data: [] }
     ]);
 
     const lCounts = {}, cCounts = {};
@@ -317,10 +317,12 @@ async function loadAccountData() {
 
     const posted = postedRows.map(v => ({
       id: v.id, name: v.title, src: v.video_url, storage_path: v.storage_path,
+      media_type: v.media_type || "video", photos: Array.isArray(v.photos) ? v.photos : [],
       likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
     }));
     const liked = likedIds.map(id => vidMap[id]).filter(Boolean).map(v => ({
       id: v.id, name: v.title, src: v.video_url,
+      media_type: v.media_type || "video", photos: Array.isArray(v.photos) ? v.photos : [],
       likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
     }));
     const comments = myCmts.map(c => ({
@@ -366,8 +368,12 @@ function renderAccountTab() {
   vids.forEach(v => {
     const tile = document.createElement("div");
     tile.className = "vid-tile";
-    const delBtn = (isMe && acctTab === "posted") ? `<button type="button" class="vid-del" title="Delete video" aria-label="Delete video"><span class="ms" style="font-size:18px">delete</span></button>` : "";
-    tile.innerHTML = `${delBtn}<video data-src="${v.src}" muted playsinline preload="none"></video>
+    const delBtn = (isMe && acctTab === "posted") ? `<button type="button" class="vid-del" title="Delete post" aria-label="Delete post"><span class="ms" style="font-size:18px">delete</span></button>` : "";
+    const isPhoto = v.media_type === "photo" || (Array.isArray(v.photos) && v.photos.length > 0) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(v.src || "");
+    const mediaTag = isPhoto
+      ? `<img src="${escapeHtml(v.src)}" alt="${escapeHtml(v.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"><span style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;display:inline-flex;align-items:center;gap:3px"><span class="ms" style="font-size:13px">photo_library</span>${v.photos && v.photos.length > 1 ? v.photos.length : ""}</span>`
+      : `<video data-src="${v.src}" muted playsinline preload="none"></video>`;
+    tile.innerHTML = `${delBtn}${mediaTag}
       <div class="v-ov"><b>${escapeHtml(v.name)}</b><span><span class="ms fill" style="font-size:13px">favorite</span> ${v.likesCount} · <span class="ms" style="font-size:13px">chat_bubble</span> ${v.commentsCount}</span></div>`;
     const db = tile.querySelector(".vid-del");
     if (db) db.onclick = async e => {

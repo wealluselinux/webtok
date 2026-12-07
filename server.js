@@ -33,7 +33,7 @@ const run = async (sql, args = []) => rowsOf(await db.execute({ sql, args }));
 /* ---------------- tables, and who may do what (replaces Supabase row-level security) ---------------- */
 const TABLES = {
   profiles:    { cols: ["id", "username", "display_name", "bio", "avatar_url", "theme", "created_at"], pk: ["id"], json: ["theme"] },
-  videos:      { cols: ["id", "user_id", "title", "description", "captions", "video_url", "storage_path", "orientation", "created_at", "hashtags"], pk: ["id"], json: ["hashtags"] },
+  videos:      { cols: ["id", "user_id", "title", "description", "captions", "video_url", "storage_path", "orientation", "created_at", "hashtags", "media_type", "photos"], pk: ["id"], json: ["hashtags", "photos"] },
   likes:       { cols: ["video_id", "user_id", "created_at"], pk: ["video_id", "user_id"] },
   comments:    { cols: ["id", "video_id", "user_id", "text", "parent_id", "created_at"], pk: ["id"] },
   follows:     { cols: ["follower_id", "following_id", "created_at"], pk: ["follower_id", "following_id"] },
@@ -56,6 +56,8 @@ async function migrate() {
   if (!cols.includes("hashtags")) await db.execute("ALTER TABLE videos ADD COLUMN hashtags TEXT NOT NULL DEFAULT '[]'");
   if (!cols.includes("description")) await db.execute("ALTER TABLE videos ADD COLUMN description TEXT");
   if (!cols.includes("captions")) await db.execute("ALTER TABLE videos ADD COLUMN captions TEXT");
+  if (!cols.includes("media_type")) await db.execute("ALTER TABLE videos ADD COLUMN media_type TEXT NOT NULL DEFAULT 'video'");
+  if (!cols.includes("photos")) await db.execute("ALTER TABLE videos ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
   const ccols = (await db.execute("PRAGMA table_info(comments)")).rows.map(r => r[1]);
   if (!ccols.includes("parent_id")) await db.execute("ALTER TABLE comments ADD COLUMN parent_id TEXT");
   await db.batch([
@@ -136,7 +138,7 @@ function where(t, p, scopeCol, uid, party) {
 }
 function outRow(t, r) {
   const T = TABLES[t];
-  (T.json || []).forEach(c => { if (c in r) r[c] = safeJson(r[c], c === "hashtags" ? [] : {}); });
+  (T.json || []).forEach(c => { if (c in r) r[c] = safeJson(r[c], (c === "hashtags" || c === "photos") ? [] : {}); });
   (T.bool || []).forEach(c => { if (c in r) r[c] = !!r[c]; });
   return r;
 }
@@ -189,6 +191,18 @@ async function prepareRow(t, raw, uid, op) {
     row.hashtags = cleanTags(row.hashtags);
     row.description = row.description != null ? String(row.description).trim().slice(0, 300) || null : null;
     row.captions = row.captions != null ? String(row.captions).trim().slice(0, 500) || null : null;
+    row.media_type = row.media_type === "photo" ? "photo" : "video";
+    if (row.media_type === "photo") {
+      const rawPhotos = Array.isArray(row.photos) ? row.photos : [];
+      const cleanPhotos = rawPhotos
+        .map(u => String(u || "").trim())
+        .filter(u => /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}$/.test(u) || (R2_PUBLIC_URL && u.startsWith(R2_PUBLIC_URL + "/")))
+        .slice(0, 35);
+      row.photos = cleanPhotos.length ? cleanPhotos : [row.video_url];
+      row.video_url = row.photos[0];
+    } else {
+      row.photos = [];
+    }
   }
   if (t === "comments") {
     str(row.text, 1, 500, "comment");
@@ -353,7 +367,7 @@ function r2() {
   return { s3, S3 };
 }
 const BUCKETS = {
-  videos: /^video\/(mp4|webm|quicktime|x-m4v)$/,
+  videos: /^(?:video\/(mp4|webm|quicktime|x-m4v)|image\/(jpeg|png|webp|gif))$/,
   avatars: /^image\/(jpeg|png|webp|gif)$/,
   sounds: /^audio\/(mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm|x-m4a)$/
 };

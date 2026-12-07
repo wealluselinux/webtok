@@ -88,6 +88,15 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
     rows.forEach(r => {
       out[r.video_id] = { id: r.id, title: r.title, artist: r.artist, audio_url: r.audio_url, username: r.username || null, display_name: r.display_name || null };
     });
+    try {
+      await ensure();
+      const tracks = await run(`SELECT video_id, title, artist, audio_url, source, cover_url FROM video_sound_tracks WHERE video_id IN (${ph})`, ids);
+      tracks.forEach(t => {
+        if (!out[t.video_id] && t.audio_url) {
+          out[t.video_id] = { id: null, title: t.title || "Added Sound", artist: t.artist || "", audio_url: t.audio_url, source: t.source || "external", cover_url: t.cover_url || null };
+        }
+      });
+    } catch {}
     return { data: out, error: null };
   }));
 
@@ -314,7 +323,8 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
     const audio_url = String(req.body?.audio_url || "").trim();
     const source = String(req.body?.source || "webtok").slice(0, 24);
     const cover_url = req.body?.cover_url ? String(req.body.cover_url).slice(0, 500) : null;
-    if (!/^https?:\/\//i.test(audio_url)) throw new HttpError(400, "Invalid audio URL");
+    const isGDriveAudio = /^\/api\/media\/gdrive\/[A-Za-z0-9_-]{10,120}$/.test(audio_url);
+    if (!isGDriveAudio && !/^https?:\/\//i.test(audio_url)) throw new HttpError(400, "Invalid audio URL");
     await db.execute({
       sql: "INSERT INTO video_sound_tracks (video_id, user_id, title, artist, audio_url, source, cover_url, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, audio_url=excluded.audio_url, source=excluded.source, cover_url=excluded.cover_url, updated_at=excluded.updated_at",
       args: [vid, uid, title, artist, audio_url, source, cover_url, nowIso()]

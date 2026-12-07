@@ -239,12 +239,32 @@ function captureVideoFrame(url) {
   });
 }
 
-async function uploadToSupabaseStorage(file, path, token, onProgress) {
-  const ct = file.type || "video/mp4";
+function captureImageFrame(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas");
+        const sc = Math.min(360 / (img.naturalWidth || 360), 360 / (img.naturalHeight || 360), 1);
+        c.width = Math.max(1, Math.round((img.naturalWidth || 360) * sc));
+        c.height = Math.max(1, Math.round((img.naturalHeight || 360) * sc));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.7));
+      } catch { resolve(""); }
+    };
+    img.onerror = () => resolve("");
+    img.src = url;
+    setTimeout(() => resolve(""), 3000);
+  });
+}
+
+async function uploadToSupabaseStorage(file, path, token, onProgress, bucket = "videos") {
+  const ct = file.type || (bucket === "sounds" ? "audio/mpeg" : "video/mp4");
   const pre = await fetch("/api/storage/presign", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ bucket: "videos", path, contentType: ct })
+    body: JSON.stringify({ bucket, path, contentType: ct })
   });
   const info = await pre.json().catch(() => ({}));
   if (!pre.ok || !info.uploadUrl) throw new Error((info.error && info.error.message) || "Could not start upload.");
@@ -318,6 +338,10 @@ function initFullUploadUI(targetEl) {
     .up-list{display:flex;flex-direction:column;gap:12px}
     .up-card{display:flex;gap:16px;background:var(--md-sys-color-surface-container,var(--surface));border:1px solid var(--md-sys-color-outline-variant,transparent);padding:16px;border-radius:28px;align-items:center;flex-wrap:wrap}
     .up-prev{width:76px;height:104px;border-radius:16px;background:#000;object-fit:contain;flex-shrink:0}
+    .up-prev-wrap{position:relative;flex-shrink:0}
+    .up-photo-badge{position:absolute;bottom:6px;left:6px;background:rgba(0,0,0,.78);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;display:inline-flex;align-items:center;gap:3px}
+    .up-photo-thumbs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+    .up-photo-thumbs img{width:40px;height:40px;border-radius:10px;object-fit:cover;background:#000}
     .up-fields{flex:1;min-width:220px;display:flex;flex-direction:column;gap:10px}
     .up-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);gap:8px}
     .up-orients{display:flex;gap:6px;flex-wrap:wrap}
@@ -350,7 +374,7 @@ function initFullUploadUI(targetEl) {
     <div class="up-top">
       <div style="display:flex;align-items:center;gap:12px">
         ${isPage ? `<a class="btn icon" href="/scroll" title="Back to Feed"><span class="ms">arrow_back</span></a>` : `<button type="button" class="btn icon" id="upClose">✕</button>`}
-        <h2>Upload videos</h2>
+        <h2>Upload videos &amp; photos</h2>
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;background:var(--surface);padding:6px 12px;border-radius:999px">
@@ -362,13 +386,13 @@ function initFullUploadUI(targetEl) {
     </div>
     <div class="up-body">
       <label class="up-drop" for="upFile">
-        <b>Choose videos to upload</b>
-        <span>MP4, WebM, or MOV · Up to 100 MB each · Select multiple at once</span>
+        <b>Choose videos or photos to upload</b>
+        <span>MP4, WebM, MOV, JPG, PNG, WebP, or GIF · Add a sound to photos · Select multiple photos for a slideshow</span>
       </label>
-      <input type="file" id="upFile" accept="video/mp4,video/webm,video/quicktime" multiple hidden>
+      <input type="file" id="upFile" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif" multiple hidden>
       <div class="up-tt-row">
-        <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok, YouTube video, or YouTube Shorts link to auto-import…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
-        <button type="button" class="btn primary" id="upTiktokBtn">Import Video</button>
+        <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok (video or photo post), YouTube video, or YouTube Shorts link…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+        <button type="button" class="btn primary" id="upTiktokBtn">Import Post</button>
       </div>
       <div class="up-tt-stk-card">
         <div class="up-tt-stk-head">
@@ -405,9 +429,49 @@ function initFullUploadUI(targetEl) {
     $("upClose").onclick = () => { stopSoundPreview(); dlg.close(); };
   }
   $("upFile").onchange = e => {
-    [...(e.target.files || [])].forEach(file => {
+    const picked = [...(e.target.files || [])];
+    const imgs = picked.filter(f => /^image\//i.test(f.type));
+    const vids = picked.filter(f => !/^image\//i.test(f.type));
+
+    if (imgs.length) {
+      const first = imgs[0];
+      const defTitle = first.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().slice(0, 100);
+      const urls = imgs.map(f => URL.createObjectURL(f));
+      const item = {
+        mediaType: "photo",
+        file: first,
+        photoFiles: imgs,
+        photoUrls: urls,
+        title: defTitle || "Photo post",
+        description: "",
+        captions: "",
+        tags: "",
+        manualTags: false,
+        orientation: "portrait",
+        soundId: "",
+        soundFile: null,
+        soundFileUrl: "",
+        soundMeta: null,
+        isSilent: true,
+        status: "Ready",
+        url: urls[0]
+      };
+      if (isAutoTagsOn()) item.tags = localQuickTags(defTitle, "");
+      const imgProbe = new Image();
+      imgProbe.onload = () => {
+        if (imgProbe.naturalWidth > imgProbe.naturalHeight * 1.15) item.orientation = "landscape";
+        else if (Math.abs(imgProbe.naturalWidth - imgProbe.naturalHeight) <= imgProbe.naturalWidth * 0.15) item.orientation = "square";
+        renderUpQueue();
+      };
+      imgProbe.src = urls[0];
+      upQueue.push(item);
+      const newIdx = upQueue.length - 1;
+      if (isAutoTagsOn()) setTimeout(() => generateTagsForItem(item, newIdx, false), 50);
+    }
+
+    vids.forEach(file => {
       const defTitle = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().slice(0, 100);
-      const item = { file, title: defTitle, description: "", captions: "", tags: "", manualTags: false, orientation: "portrait", soundId: "", status: "Ready", url: URL.createObjectURL(file) };
+      const item = { mediaType: "video", file, title: defTitle, description: "", captions: "", tags: "", manualTags: false, orientation: "portrait", soundId: "", soundFile: null, soundFileUrl: "", soundMeta: null, status: "Ready", url: URL.createObjectURL(file) };
       if (isAutoTagsOn()) item.tags = localQuickTags(defTitle, "");
       const probe = document.createElement("video");
       probe.preload = "metadata";
@@ -422,6 +486,7 @@ function initFullUploadUI(targetEl) {
       const newIdx = upQueue.length - 1;
       if (isAutoTagsOn()) setTimeout(() => generateTagsForItem(item, newIdx, false), 50);
     });
+    e.target.value = "";
     renderUpQueue();
   };
   const importTiktok = async () => {
@@ -430,14 +495,14 @@ function initFullUploadUI(targetEl) {
     if (!url) { hint.textContent = "Paste a TikTok, YouTube, or YouTube Shorts link first."; hint.className = "hint bad"; return; }
     const isYt = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test((() => { try { return new URL(url).hostname; } catch { return ""; } })());
     const endpoint = isYt ? "/api/videos/import-youtube" : "/api/videos/import-tiktok";
-    const srcLabel = isYt ? (/\/shorts\//i.test(url) ? "YouTube Short" : "YouTube video") : "TikTok video";
+    const srcLabel = isYt ? (/\/shorts\//i.test(url) ? "YouTube Short" : "YouTube video") : "TikTok post";
     btn.disabled = true;
     btn.textContent = "Importing…";
     hint.className = "hint";
     hint.textContent = `Grabbing ${srcLabel} & info…`;
     try {
       const { data: { session } } = await sb.auth.getSession();
-      if (!session?.access_token) throw new Error("Sign in first to import videos.");
+      if (!session?.access_token) throw new Error("Sign in first to import posts.");
       const r = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
@@ -446,6 +511,92 @@ function initFullUploadUI(targetEl) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.error) throw new Error(j.error?.message || `Could not import ${srcLabel} link.`);
       const info = j.data;
+      const tagsStr = Array.isArray(info.hashtags) && info.hashtags.length ? info.hashtags.join(" ") : "";
+
+      if (info.mediaType === "photo" && Number(info.imageCount) > 0) {
+        const photoFiles = [];
+        const photoUrls = [];
+        const total = Math.min(35, Number(info.imageCount));
+        const slug = (info.author || "tiktok").replace(/[^a-z0-9_-]/gi, "") || "tiktok";
+        for (let k = 0; k < total; k++) {
+          hint.textContent = `Downloading TikTok photo ${k + 1} of ${total}…`;
+          const pr = await fetch(`/api/videos/import-tiktok/${encodeURIComponent(info.importId)}/photo/${k}`, {
+            headers: { Authorization: `Bearer ${session.access_token}` }
+          });
+          if (!pr.ok) {
+            const pj = await pr.json().catch(() => ({}));
+            throw new Error(pj.error?.message || `Could not download photo ${k + 1}.`);
+          }
+          const blob = await pr.blob();
+          const ct = blob.type && /^image\//i.test(blob.type) ? blob.type : "image/jpeg";
+          const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : ct.includes("gif") ? "gif" : "jpg";
+          const f = new File([blob], `${slug}-photo-${k + 1}.${ext}`, { type: ct });
+          photoFiles.push(f);
+          photoUrls.push(URL.createObjectURL(f));
+        }
+
+        let soundFile = null, soundFileUrl = "", soundMeta = null;
+        if (info.hasAudio) {
+          hint.textContent = "Downloading TikTok sound…";
+          try {
+            const ar = await fetch(`/api/videos/import-tiktok/${encodeURIComponent(info.importId)}/audio`, {
+              headers: { Authorization: `Bearer ${session.access_token}` }
+            });
+            if (ar.ok) {
+              const ablob = await ar.blob();
+              if (ablob.size > 0) {
+                const act = ablob.type && /^audio\//i.test(ablob.type) ? ablob.type : "audio/mpeg";
+                const aext = act.includes("mp4") || act.includes("m4a") ? "m4a" : act.includes("ogg") ? "ogg" : "mp3";
+                soundFile = new File([ablob], `${slug}-sound.${aext}`, { type: act });
+                soundFileUrl = URL.createObjectURL(soundFile);
+                soundMeta = {
+                  title: info.audioTitle || (info.author ? `Original sound — @${info.author}` : "TikTok Sound"),
+                  artist: info.audioAuthor || (info.author ? `@${info.author}` : "TikTok"),
+                  source: "tiktok"
+                };
+              }
+            }
+          } catch {}
+        }
+
+        const item = {
+          mediaType: "photo",
+          file: photoFiles[0],
+          photoFiles,
+          photoUrls,
+          title: info.title || "TikTok Photo Post",
+          description: info.description || "",
+          captions: "",
+          tags: tagsStr,
+          manualTags: !!tagsStr,
+          orientation: "portrait",
+          soundId: "",
+          soundFile,
+          soundFileUrl,
+          soundMeta,
+          isSilent: !soundFile,
+          status: "Ready",
+          url: photoUrls[0]
+        };
+        if (!item.tags && isAutoTagsOn()) item.tags = localQuickTags(item.title, item.description);
+        const imgProbe = new Image();
+        imgProbe.onload = () => {
+          if (imgProbe.naturalWidth > imgProbe.naturalHeight * 1.15) item.orientation = "landscape";
+          else if (Math.abs(imgProbe.naturalWidth - imgProbe.naturalHeight) <= imgProbe.naturalWidth * 0.15) item.orientation = "square";
+          else item.orientation = "portrait";
+          renderUpQueue();
+        };
+        imgProbe.src = photoUrls[0];
+        upQueue.push(item);
+        const newIdx = upQueue.length - 1;
+        if (!item.manualTags && isAutoTagsOn()) setTimeout(() => generateTagsForItem(item, newIdx, false), 50);
+        inp.value = "";
+        renderUpQueue();
+        hint.textContent = `Added TikTok photo post (${photoFiles.length} photo${photoFiles.length === 1 ? "" : "s"}${soundFile ? " + sound" : ""}) to upload queue!`;
+        hint.className = "hint ok";
+        return;
+      }
+
       hint.textContent = "Downloading video to queue…";
       const fr = await fetch(`/api/videos/import-tiktok/${encodeURIComponent(info.importId)}/file`, {
         headers: { Authorization: `Bearer ${session.access_token}` }
@@ -457,8 +608,8 @@ function initFullUploadUI(targetEl) {
       const blob = await fr.blob();
       const fname = `${(info.author || (isYt ? "youtube" : "tiktok")).replace(/[^a-z0-9_-]/gi, "")}-${isYt ? "yt" : "tiktok"}.mp4`;
       const file = new File([blob], fname, { type: "video/mp4" });
-      const tagsStr = Array.isArray(info.hashtags) && info.hashtags.length ? info.hashtags.join(" ") : "";
       const item = {
+        mediaType: "video",
         file,
         title: info.title || srcLabel,
         description: info.description || "",
@@ -467,6 +618,9 @@ function initFullUploadUI(targetEl) {
         manualTags: !!tagsStr,
         orientation: info.orientation || "portrait",
         soundId: "",
+        soundFile: null,
+        soundFileUrl: "",
+        soundMeta: null,
         status: "Ready",
         url: URL.createObjectURL(file)
       };
@@ -488,11 +642,11 @@ function initFullUploadUI(targetEl) {
       hint.textContent = `Added ${srcLabel} to upload queue!`;
       hint.className = "hint ok";
     } catch (e) {
-      hint.textContent = e.message || "Video import failed.";
+      hint.textContent = e.message || "Post import failed.";
       hint.className = "hint bad";
     } finally {
       btn.disabled = false;
-      btn.textContent = "Import Video";
+      btn.textContent = "Import Post";
     }
   };
   $("upTiktokBtn").onclick = importTiktok;
@@ -567,19 +721,34 @@ function renderUpQueue() {
   upQueue.forEach((item, idx) => {
     const card = document.createElement("div");
     card.className = "up-card";
-    const mb = (item.file.size / (1024 * 1024)).toFixed(1);
-    const over = item.file.size > MAX_INPUT_BYTES;
+    const isPhoto = item.mediaType === "photo";
+    const filesList = isPhoto ? (item.photoFiles || [item.file]) : [item.file];
+    const totalBytes = filesList.reduce((sum, f) => sum + (f?.size || 0), 0);
+    const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+    const over = filesList.some(f => f && f.size > MAX_INPUT_BYTES);
     const isPlaying = upPreviewIdx === idx && upPreviewAudio && !upPreviewAudio.paused;
+    const hasCustomSound = !!(item.soundFile && item.soundFileUrl);
+    const hasAnySound = !!(item.soundId || item.externalSound || hasCustomSound);
+    const prevElHtml = isPhoto
+      ? `<div class="up-prev-wrap"><img class="up-prev" src="${item.url}" alt="Photo preview"><span class="up-photo-badge"><span class="ms" style="font-size:12px">photo_library</span>${filesList.length > 1 ? filesList.length : "Photo"}</span></div>`
+      : `<video class="up-prev" src="${item.url}" muted playsinline></video>`;
+    const extraThumbsHtml = isPhoto
+      ? `<div class="up-photo-thumbs">
+          ${(item.photoUrls || [item.url]).map((u, pi) => `<img src="${u}" alt="Slide ${pi + 1}">`).join("")}
+          <label class="up-or" style="cursor:pointer"><span class="ms" style="font-size:15px">add_photo_alternate</span>+ Add photos<input type="file" class="up-add-photos" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>
+        </div>`
+      : "";
     card.innerHTML = `
-      <video class="up-prev" src="${item.url}" muted playsinline></video>
+      ${prevElHtml}
       <div class="up-fields">
         <div class="up-meta">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(item.file.name)} (${mb} MB)</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(isPhoto && filesList.length > 1 ? `${filesList.length} photos (${item.file.name}…)` : item.file.name)} (${mb} MB)</span>
           <span data-st="${idx}" style="font-weight:700;color:${over ? "var(--bad)" : "var(--primary)"}">${over ? "Over 100 MB" : escapeHtml(item.status)}</span>
         </div>
-        <input type="text" class="up-title" value="${escapeHtml(item.title)}" placeholder="Video name / title" maxlength="100" style="background:var(--bg)">
-        <textarea class="up-desc" rows="2" placeholder="Video bio / description (optional)" maxlength="300" style="background:var(--bg);border-radius:16px;padding:10px 14px;border:0;color:var(--text);font:inherit;font-size:13px;resize:vertical;outline:0">${escapeHtml(item.description || "")}</textarea>
-        <textarea class="up-caps" rows="2" placeholder="Captions / subtitles text (optional, shown on video)" maxlength="500" style="background:var(--bg);border-radius:16px;padding:10px 14px;border:0;color:var(--text);font:inherit;font-size:13px;resize:vertical;outline:0">${escapeHtml(item.captions || "")}</textarea>
+        ${extraThumbsHtml}
+        <input type="text" class="up-title" value="${escapeHtml(item.title)}" placeholder="${isPhoto ? "Photo post title" : "Video name / title"}" maxlength="100" style="background:var(--bg)">
+        <textarea class="up-desc" rows="2" placeholder="Bio / description (optional)" maxlength="300" style="background:var(--bg);border-radius:16px;padding:10px 14px;border:0;color:var(--text);font:inherit;font-size:13px;resize:vertical;outline:0">${escapeHtml(item.description || "")}</textarea>
+        <textarea class="up-caps" rows="2" placeholder="Captions / text overlay (optional)" maxlength="500" style="background:var(--bg);border-radius:16px;padding:10px 14px;border:0;color:var(--text);font:inherit;font-size:13px;resize:vertical;outline:0">${escapeHtml(item.captions || "")}</textarea>
         <div style="display:flex;gap:6px;align-items:center">
           <input type="text" class="up-tags" data-idx="${idx}" value="${escapeHtml(item.tags || "")}" placeholder="#hashtags (1 to 5, required)" maxlength="120" style="background:var(--bg);flex:1">
           <button type="button" class="up-or up-auto-btn" title="Auto-generate hashtags"><span class="ms" style="font-size:15px">auto_awesome</span>Auto</button>
@@ -589,12 +758,14 @@ function renderUpQueue() {
           <button type="button" class="up-or ${item.orientation === "landscape" ? "on" : ""}" data-o="landscape">Landscape (16:9)</button>
           <button type="button" class="up-or ${item.orientation === "square" ? "on" : ""}" data-o="square">Square (1:1)</button>
         </div>
-        ${item.isSilent && !item.soundId && !item.externalSound ? `<div class="up-silent-alert"><span>Hey, your video <b>${escapeHtml(item.title || item.file.name)}</b> doesn't have any sound. Would you like to add a sound to it?</span><button type="button" class="btn sm primary up-pick-ext">Add Sound</button></div>` : ""}
+        ${item.isSilent && !hasAnySound ? `<div class="up-silent-alert"><span>${isPhoto ? "Add a sound or song to play with your photo post!" : `Hey, your video <b>${escapeHtml(item.title || item.file.name)}</b> doesn't have any sound. Would you like to add a sound to it?`}</span><button type="button" class="btn sm primary up-pick-ext">Add Sound</button></div>` : ""}
         ${item.externalSound ? `<div class="up-silent-alert" style="background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.3)"><span>Added sound: <b>${escapeHtml(item.externalSound.title)}</b> — ${escapeHtml(item.externalSound.artist)} (${escapeHtml(item.externalSound.source)})</span><button type="button" class="btn sm up-clr-ext">Remove</button></div>` : ""}
+        ${hasCustomSound ? `<div class="up-silent-alert" style="background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.3)"><span>Attached audio: <b>${escapeHtml(item.soundMeta?.title || item.soundFile.name)}</b>${item.soundMeta?.artist ? " — " + escapeHtml(item.soundMeta.artist) : ""}</span><div style="display:flex;gap:6px"><button type="button" class="btn sm up-snd-prev-file"><span class="ms" style="font-size:15px">${isPlaying ? "stop" : "play_arrow"}</span>${isPlaying ? "Stop" : "Preview"}</button><button type="button" class="btn sm up-clr-file">Remove</button></div></div>` : ""}
         <div class="up-snd-row">
           <select class="up-snd" aria-label="Choose a sound">${soundSelectHtml(item.soundId || "")}</select>
           <button type="button" class="up-or up-snd-prev" ${item.soundId ? "" : "disabled"}><span class="ms" style="font-size:16px">${isPlaying ? "stop" : "play_arrow"}</span>${isPlaying ? "Stop" : "Preview"}</button>
           <button type="button" class="up-or up-pick-ext2" title="Browse Webify, Web Tok Sounds & Deezer"><span class="ms" style="font-size:15px">music_note</span>Browse Music</button>
+          <label class="up-or" style="cursor:pointer" title="Attach an MP3/M4A/WAV audio file"><span class="ms" style="font-size:15px">audio_file</span>Audio file<input type="file" class="up-add-audio" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/aac,audio/mp4,audio/x-m4a" hidden></label>
           <a href="/sounds" target="_blank" class="up-snd-link">+ Upload sound</a>
         </div>
       </div>
@@ -614,18 +785,55 @@ function renderUpQueue() {
     card.querySelectorAll(".up-or[data-o]").forEach(b => {
       b.onclick = () => { item.orientation = b.dataset.o; renderUpQueue(); };
     });
+    const addPhotosIn = card.querySelector(".up-add-photos");
+    if (addPhotosIn) {
+      addPhotosIn.onchange = e => {
+        const more = [...(e.target.files || [])].filter(f => /^image\//i.test(f.type));
+        if (!more.length) return;
+        item.photoFiles = [...(item.photoFiles || [item.file]), ...more].slice(0, 35);
+        item.photoUrls = [...(item.photoUrls || [item.url]), ...more.map(f => URL.createObjectURL(f))].slice(0, 35);
+        renderUpQueue();
+      };
+    }
+    const addAudioIn = card.querySelector(".up-add-audio");
+    if (addAudioIn) {
+      addAudioIn.onchange = e => {
+        const af = e.target.files && e.target.files[0];
+        if (!af) return;
+        item.soundFile = af;
+        item.soundFileUrl = URL.createObjectURL(af);
+        item.soundMeta = { title: af.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Custom sound", artist: "Original sound", source: "upload" };
+        item.soundId = "";
+        item.externalSound = null;
+        renderUpQueue();
+      };
+    }
     const openPicker = () => openUploadSoundPicker(item.title || item.file.name, picked => {
-      if (picked.source === "webtok" && picked.id) { item.soundId = picked.id; item.externalSound = null; }
-      else { item.externalSound = picked; item.soundId = ""; }
+      if (picked.source === "webtok" && picked.id) { item.soundId = picked.id; item.externalSound = null; item.soundFile = null; item.soundFileUrl = ""; item.soundMeta = null; }
+      else { item.externalSound = picked; item.soundId = ""; item.soundFile = null; item.soundFileUrl = ""; item.soundMeta = null; }
       renderUpQueue();
     });
     const pick1 = card.querySelector(".up-pick-ext"); if (pick1) pick1.onclick = openPicker;
     const pick2 = card.querySelector(".up-pick-ext2"); if (pick2) pick2.onclick = openPicker;
     const clrExt = card.querySelector(".up-clr-ext"); if (clrExt) clrExt.onclick = () => { item.externalSound = null; renderUpQueue(); };
+    const clrFile = card.querySelector(".up-clr-file"); if (clrFile) clrFile.onclick = () => { if (upPreviewIdx === idx) stopSoundPreview(); item.soundFile = null; item.soundFileUrl = ""; item.soundMeta = null; renderUpQueue(); };
+    const prevFileBtn = card.querySelector(".up-snd-prev-file");
+    if (prevFileBtn) {
+      prevFileBtn.onclick = () => {
+        if (upPreviewIdx === idx && upPreviewAudio && !upPreviewAudio.paused) { stopSoundPreview(); renderUpQueue(); return; }
+        stopSoundPreview();
+        if (!upPreviewAudio) { upPreviewAudio = new Audio(); upPreviewAudio.onended = () => { stopSoundPreview(); renderUpQueue(); }; }
+        upPreviewAudio.src = item.soundFileUrl;
+        upPreviewIdx = idx;
+        upPreviewAudio.play().catch(() => stopSoundPreview());
+        renderUpQueue();
+      };
+    }
     const sndSel = card.querySelector(".up-snd");
     const prevBtn = card.querySelector(".up-snd-prev");
     sndSel.onchange = () => {
       item.soundId = sndSel.value;
+      if (item.soundId) { item.externalSound = null; item.soundFile = null; item.soundFileUrl = ""; item.soundMeta = null; }
       if (upPreviewIdx === idx) stopSoundPreview();
       prevBtn.disabled = !item.soundId;
     };
@@ -657,9 +865,13 @@ function renderUpQueue() {
 
 async function submitBatchUpload() {
   stopSoundPreview();
-  const valid = upQueue.filter(it => it.file.size <= MAX_INPUT_BYTES);
+  const isItemOversized = it => {
+    const files = it.mediaType === "photo" ? (it.photoFiles || [it.file]) : [it.file];
+    return files.some(f => f && f.size > MAX_INPUT_BYTES);
+  };
+  const valid = upQueue.filter(it => !isItemOversized(it));
   if (!valid.length) {
-    $("upHint").textContent = upQueue.length ? "All selected videos exceed 100 MB." : "Pick one or more video files first.";
+    $("upHint").textContent = upQueue.length ? "All selected files exceed 100 MB." : "Pick one or more video or photo files first.";
     $("upHint").className = "hint bad";
     return;
   }
@@ -674,7 +886,7 @@ async function submitBatchUpload() {
     let okCount = 0;
     for (let i = 0; i < upQueue.length; i++) {
       const item = upQueue[i];
-      if (item.file.size > MAX_INPUT_BYTES) { item.status = "Skipped (>100 MB)"; continue; }
+      if (isItemOversized(item)) { item.status = "Skipped (>100 MB)"; continue; }
       const tags = _parseTags(item.tags || "");
       if (tags.length < 1 || tags.length > 5) {
         item.status = "Add 1-5 hashtags";
@@ -684,16 +896,40 @@ async function submitBatchUpload() {
       }
       const stEl = document.querySelector(`[data-st="${i}"]`);
       const setSt = txt => { item.status = txt; if (stEl) stEl.textContent = txt; };
+      const isPhoto = item.mediaType === "photo";
       try {
-        setStatusBar(`Uploading video (${i + 1} of ${upQueue.length})…`, 0, "estimating…");
-        const ext = (item.file.name.split(".").pop() || "mp4").toLowerCase();
-        const path = `${uid}/${Date.now()}_${i}.${ext}`;
         const title = item.title.trim() || item.file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-        const frame = await captureVideoFrame(item.url);
-        const { url, storagePath } = await uploadToSupabaseStorage(item.file, path, session.access_token, (pct, eta) => {
-          setSt(`Uploading ${pct}%`);
-          setStatusBar(`Uploading video (${i + 1} of ${upQueue.length})…`, pct, eta);
-        });
+        let url = "", storagePath = "", uploadedPhotos = [], frame = "";
+
+        if (isPhoto) {
+          const files = item.photoFiles && item.photoFiles.length ? item.photoFiles : [item.file];
+          frame = await captureImageFrame(item.url);
+          for (let p = 0; p < files.length; p++) {
+            const pf = files[p];
+            const ext = (pf.name.split(".").pop() || "jpg").toLowerCase();
+            const pPath = `${uid}/${Date.now()}_${i}_${p}.${ext}`;
+            setStatusBar(`Uploading photo ${p + 1}/${files.length} (post ${i + 1} of ${upQueue.length})…`, Math.round((p / files.length) * 100), "");
+            const up = await uploadToSupabaseStorage(pf, pPath, session.access_token, (pct, eta) => {
+              const overall = Math.round(((p + pct / 100) / files.length) * 100);
+              setSt(`Uploading ${overall}%`);
+              setStatusBar(`Uploading photo ${p + 1}/${files.length} (post ${i + 1} of ${upQueue.length})…`, overall, eta);
+            }, "videos");
+            uploadedPhotos.push(up.url);
+            if (p === 0) { url = up.url; storagePath = up.storagePath; }
+          }
+        } else {
+          setStatusBar(`Uploading video (${i + 1} of ${upQueue.length})…`, 0, "estimating…");
+          const ext = (item.file.name.split(".").pop() || "mp4").toLowerCase();
+          const path = `${uid}/${Date.now()}_${i}.${ext}`;
+          frame = await captureVideoFrame(item.url);
+          const up = await uploadToSupabaseStorage(item.file, path, session.access_token, (pct, eta) => {
+            setSt(`Uploading ${pct}%`);
+            setStatusBar(`Uploading video (${i + 1} of ${upQueue.length})…`, pct, eta);
+          }, "videos");
+          url = up.url;
+          storagePath = up.storagePath;
+        }
+
         setSt("Checking safety…");
         setStatusBar(`Checking safety (${i + 1} of ${upQueue.length})…`, 100, "");
         const chkR = await fetch("/api/ai/check-media", {
@@ -703,14 +939,34 @@ async function submitBatchUpload() {
         });
         const chkJ = await chkR.json().catch(() => ({}));
         if (!chkR.ok || chkJ.error) throw new Error(chkJ.error?.message || "Blocked by safety filter.");
+
+        let uploadedSound = null;
+        if (item.soundFile) {
+          setSt("Uploading sound…");
+          setStatusBar(`Uploading sound (${i + 1} of ${upQueue.length})…`, 100, "");
+          const aext = (item.soundFile.name.split(".").pop() || "mp3").toLowerCase();
+          const aPath = `${uid}/${Date.now()}_${i}_snd.${aext}`;
+          const aUp = await uploadToSupabaseStorage(item.soundFile, aPath, session.access_token, null, "sounds");
+          uploadedSound = {
+            title: item.soundMeta?.title || item.soundFile.name.replace(/\.[^.]+$/, ""),
+            artist: item.soundMeta?.artist || "Original sound",
+            audio_url: aUp.url,
+            source: item.soundMeta?.source || "upload"
+          };
+        }
+
         setSt("Saving…");
         setStatusBar(`Saving post (${i + 1} of ${upQueue.length})…`, 100, "");
         const description = (item.description || "").trim().slice(0, 300) || null;
         const captions = (item.captions || "").trim().slice(0, 500) || null;
-        let insRes = await sb.from("videos").insert({
-          user_id: uid, title, description, captions, video_url: url, storage_path: storagePath, orientation: item.orientation, hashtags: tags
-        }).select("id").single();
-        if (insRes.error && /orientation/i.test(insRes.error.message)) {
+        const payload = {
+          user_id: uid, title, description, captions, video_url: url, storage_path: storagePath,
+          orientation: item.orientation, hashtags: tags,
+          media_type: isPhoto ? "photo" : "video",
+          photos: isPhoto ? uploadedPhotos : []
+        };
+        let insRes = await sb.from("videos").insert(payload).select("id").single();
+        if (insRes.error && /orientation|media_type|photos/i.test(insRes.error.message)) {
           insRes = await sb.from("videos").insert({ user_id: uid, title, video_url: url, storage_path: storagePath, hashtags: tags }).select("id").single();
         }
         if (insRes.error) throw insRes.error;
@@ -723,11 +979,12 @@ async function submitBatchUpload() {
           const sj = await sr.json().catch(() => ({}));
           if (!sr.ok || sj.error) throw new Error(sj.error?.message || "Could not attach sound.");
         }
-        if (item.externalSound && insRes.data?.id) {
+        const extSnd = uploadedSound || item.externalSound;
+        if (extSnd && insRes.data?.id) {
           await fetch(`/api/videos/${encodeURIComponent(insRes.data.id)}/attach-sound`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-            body: JSON.stringify(item.externalSound)
+            body: JSON.stringify(extSnd)
           }).catch(() => {});
         }
         setSt("Done");
@@ -748,13 +1005,13 @@ async function submitBatchUpload() {
         upQueue = [];
         renderUpQueue();
         $("upSubmit").disabled = false;
-        $("upHint").textContent = `Uploaded ${okCount} video${okCount === 1 ? "" : "s"}! Taking you to the feed…`;
+        $("upHint").textContent = `Uploaded ${okCount} post${okCount === 1 ? "" : "s"}! Taking you to the feed…`;
         $("upHint").className = "hint ok";
         setTimeout(() => { location.href = "/scroll"; }, 800);
       }
     } else {
       $("upSubmit").disabled = false;
-      $("upHint").textContent = `Uploaded ${okCount} of ${upQueue.length} videos.`;
+      $("upHint").textContent = `Uploaded ${okCount} of ${upQueue.length} posts.`;
       if (okCount > 0 && typeof loadFeed === "function") await loadFeed();
     }
   } catch (e) {

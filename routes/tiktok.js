@@ -30,7 +30,32 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       if (!m) return null;
       const parsedJson = JSON.parse(m[1]);
       const item = parsedJson?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
-      if (!item || !item.video) return null;
+      if (!item) return null;
+      const baseHeaders = {
+        "User-Agent": TT_UA,
+        "Referer": "https://www.tiktok.com/",
+        ...(cookie ? { "Cookie": cookie } : {})
+      };
+      const rawImages = Array.isArray(item.imagePost?.images) ? item.imagePost.images : [];
+      const images = rawImages
+        .map(im => String(im?.imageURL?.urlList?.[0] || im?.displayImage?.urlList?.[0] || "").trim())
+        .filter(u => /^https?:\/\//i.test(u))
+        .slice(0, 35);
+      if (images.length) {
+        const audioUrl = String(item.music?.playUrl || "").trim();
+        return {
+          mediaType: "photo",
+          images,
+          audioUrl: /^https?:\/\//i.test(audioUrl) ? audioUrl : "",
+          audioTitle: String(item.music?.title || "").trim(),
+          audioAuthor: String(item.music?.authorName || "").trim(),
+          rawCaption: String(item.desc || "").trim(),
+          authorName: String(item.author?.nickname || "").trim(),
+          authorId: String(item.author?.uniqueId || "").trim(),
+          headers: baseHeaders
+        };
+      }
+      if (!item.video) return null;
       const playUrl = String(
         item.video.playAddr
         || item.video.downloadAddr
@@ -39,15 +64,12 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       ).trim();
       if (!/^https?:\/\//i.test(playUrl)) return null;
       return {
+        mediaType: "video",
         playUrl,
         rawCaption: String(item.desc || "").trim(),
         authorName: String(item.author?.nickname || "").trim(),
         authorId: String(item.author?.uniqueId || "").trim(),
-        headers: {
-          "User-Agent": TT_UA,
-          "Referer": "https://www.tiktok.com/",
-          ...(cookie ? { "Cookie": cookie } : {})
-        }
+        headers: baseHeaders
       };
     } catch {
       return null;
@@ -79,10 +101,30 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       const r = await fetch(endpoint, opts);
       const j = await r.json().catch(() => null);
       if (!r.ok || !j || j.code !== 0 || !j.data) return null;
-      let playUrl = String(j.data.hdplay || j.data.play || j.data.wmplay || "").trim();
-      if (playUrl.startsWith("/")) playUrl = `https://www.tikwm.com${playUrl}`;
+      const normTikwmUrl = u => {
+        const s = String(u || "").trim();
+        return s.startsWith("/") ? `https://www.tikwm.com${s}` : s;
+      };
+      const rawImgs = Array.isArray(j.data.images) ? j.data.images : [];
+      const images = rawImgs.map(normTikwmUrl).filter(u => /^https?:\/\//i.test(u)).slice(0, 35);
+      if (images.length) {
+        const audioUrl = normTikwmUrl(j.data.music || j.data.music_info?.play || j.data.play || "");
+        return {
+          mediaType: "photo",
+          images,
+          audioUrl: /^https?:\/\//i.test(audioUrl) ? audioUrl : "",
+          audioTitle: String(j.data.music_info?.title || "").trim(),
+          audioAuthor: String(j.data.music_info?.author || "").trim(),
+          rawCaption: String(j.data.title || "").trim(),
+          authorName: String(j.data.author?.nickname || "").trim(),
+          authorId: String(j.data.author?.unique_id || "").trim(),
+          headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" }
+        };
+      }
+      const playUrl = normTikwmUrl(j.data.hdplay || j.data.play || j.data.wmplay || "");
       if (!/^https?:\/\//i.test(playUrl)) return null;
       return {
+        mediaType: "video",
         playUrl,
         rawCaption: String(j.data.title || "").trim(),
         authorName: String(j.data.author?.nickname || "").trim(),
@@ -104,10 +146,31 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
         headers: { "User-Agent": TT_UA }
       });
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j || !j.video) return null;
+      if (!r.ok || !j) return null;
+      const rawImgs = Array.isArray(j.images) ? j.images : [];
+      const images = rawImgs
+        .map(x => String(typeof x === "string" ? x : (x?.url || "")).trim())
+        .filter(u => /^https?:\/\//i.test(u))
+        .slice(0, 35);
+      if (images.length) {
+        const audioUrl = String(j.music?.play_url || j.music?.play || "").trim();
+        return {
+          mediaType: "photo",
+          images,
+          audioUrl: /^https?:\/\//i.test(audioUrl) ? audioUrl : "",
+          audioTitle: String(j.music?.title || "").trim(),
+          audioAuthor: String(j.music?.author || "").trim(),
+          rawCaption: String(j.title || "").trim(),
+          authorName: String(j.author?.name || "").trim(),
+          authorId: String(j.author?.unique_id || "").trim(),
+          headers: { "User-Agent": TT_UA }
+        };
+      }
+      if (!j.video) return null;
       const playUrl = String(j.video.noWatermark || j.video.watermark || "").trim();
       if (!/^https?:\/\//i.test(playUrl)) return null;
       return {
+        mediaType: "video",
         playUrl,
         rawCaption: String(j.title || "").trim(),
         authorName: String(j.author?.name || "").trim(),
@@ -136,13 +199,14 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       || (await fetchTikTokViaTikwm(cleanUrl, false))
       || (await fetchTikTokViaTiklydown(cleanUrl));
 
-    if (!result || !result.playUrl) {
-      throw new HttpError(400, "Could not fetch that TikTok video. It may be private, region-locked, or temporarily blocked.");
+    const isPhoto = result?.mediaType === "photo" && Array.isArray(result.images) && result.images.length > 0;
+    if (!result || (!isPhoto && !result.playUrl)) {
+      throw new HttpError(400, "Could not fetch that TikTok post. It may be private, region-locked, or temporarily blocked.");
     }
     const rawCaption = result.rawCaption || "";
     const hashtags = [...new Set((rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5);
     const cleanTitle = rawCaption.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100)
-      || (result.authorName ? `${result.authorName} TikTok` : "TikTok Video");
+      || (result.authorName ? `${result.authorName} TikTok` : (isPhoto ? "TikTok Photo Post" : "TikTok Video"));
     const description = rawCaption.slice(0, 300);
     const now = Date.now();
     for (const [k, v] of tiktokImportCache.entries()) {
@@ -150,13 +214,27 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     }
     const importId = crypto.randomUUID();
     tiktokImportCache.set(importId, {
-      playUrl: result.playUrl,
+      mediaType: isPhoto ? "photo" : "video",
+      playUrl: result.playUrl || "",
+      images: isPhoto ? result.images : [],
+      audioUrl: result.audioUrl || "",
       headers: result.headers || { "User-Agent": TT_UA },
       uid,
       expiresAt: now + 5 * 60 * 1000
     });
     return {
-      data: { importId, title: cleanTitle, description, hashtags, author: result.authorId || "" },
+      data: {
+        importId,
+        mediaType: isPhoto ? "photo" : "video",
+        imageCount: isPhoto ? result.images.length : 0,
+        hasAudio: !!(isPhoto && result.audioUrl),
+        audioTitle: result.audioTitle || "",
+        audioAuthor: result.audioAuthor || "",
+        title: cleanTitle,
+        description,
+        hashtags,
+        author: result.authorId || ""
+      },
       error: null
     };
   }));
@@ -296,6 +374,60 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     }
   });
 
+  app.get("/api/videos/import-tiktok/:id/photo/:idx", async (req, res) => {
+    try {
+      const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+      const entry = tiktokImportCache.get(String(req.params.id || ""));
+      if (!entry || entry.uid !== uid || entry.expiresAt <= Date.now()) {
+        return res.status(404).json({ error: { message: "Import expired. Paste the TikTok link again." } });
+      }
+      const idx = parseInt(req.params.idx, 10);
+      const imgUrl = Array.isArray(entry.images) ? entry.images[idx] : null;
+      if (!imgUrl) return res.status(404).json({ error: { message: "Photo index not found." } });
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 30000);
+      try {
+        const ir = await fetch(imgUrl, { signal: ac.signal, redirect: "follow", headers: entry.headers || { "User-Agent": TT_UA } });
+        if (!ir.ok) return res.status(502).json({ error: { message: `Could not download TikTok photo (${ir.status}).` } });
+        const buf = Buffer.from(await ir.arrayBuffer());
+        if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: { message: "Photo exceeds 25 MB limit." } });
+        res.setHeader("Content-Type", ir.headers.get("content-type") || "image/jpeg");
+        res.setHeader("Cache-Control", "no-store");
+        res.send(buf);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e) {
+      res.status(e instanceof HttpError ? e.status : 500).json({ error: { message: e?.message || "Photo import failed." } });
+    }
+  });
+
+  app.get("/api/videos/import-tiktok/:id/audio", async (req, res) => {
+    try {
+      const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+      const entry = tiktokImportCache.get(String(req.params.id || ""));
+      if (!entry || entry.uid !== uid || entry.expiresAt <= Date.now()) {
+        return res.status(404).json({ error: { message: "Import expired. Paste the TikTok link again." } });
+      }
+      if (!entry.audioUrl) return res.status(404).json({ error: { message: "No sound found for this TikTok post." } });
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 30000);
+      try {
+        const ar = await fetch(entry.audioUrl, { signal: ac.signal, redirect: "follow", headers: entry.headers || { "User-Agent": TT_UA } });
+        if (!ar.ok) return res.status(502).json({ error: { message: `Could not download TikTok sound (${ar.status}).` } });
+        const buf = Buffer.from(await ar.arrayBuffer());
+        if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: { message: "Sound exceeds 25 MB limit." } });
+        res.setHeader("Content-Type", ar.headers.get("content-type") || "audio/mpeg");
+        res.setHeader("Cache-Control", "no-store");
+        res.send(buf);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e) {
+      res.status(e instanceof HttpError ? e.status : 500).json({ error: { message: e?.message || "Sound import failed." } });
+    }
+  });
+
   /* ---------- Scheduled TikTok Account Auto-Uploader (5 min min + Night Shutoff) ---------- */
   function isNightQuietHours(startH, endH, tzOffsetMin) {
     const localMs = Date.now() - Number(tzOffsetMin || 0) * 60000;
@@ -306,16 +438,24 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
   }
 
   function mapTikwmList(list, clean) {
+    const normU = u => { const s = String(u || "").trim(); return s.startsWith("/") ? "https://www.tikwm.com" + s : s; };
     return (Array.isArray(list) ? list : []).map(v => {
-      let play = String(v.play || v.hdplay || v.wmplay || "").trim();
-      if (play.startsWith("/")) play = "https://www.tikwm.com" + play;
+      const images = (Array.isArray(v.images) ? v.images : []).map(normU).filter(u => /^https?:\/\//i.test(u)).slice(0, 35);
+      const isPhoto = images.length > 0;
+      const play = normU(v.play || v.hdplay || v.wmplay || "");
+      const audioUrl = isPhoto ? normU(v.music || v.music_info?.play || v.play || "") : "";
       const rawTitle = String(v.title || v.desc || "").trim();
       return {
         vid: String(v.video_id || v.aweme_id || v.id || ""),
+        mediaType: isPhoto ? "photo" : "video",
+        images,
+        audioUrl: /^https?:\/\//i.test(audioUrl) ? audioUrl : "",
+        audioTitle: String(v.music_info?.title || "").trim(),
+        audioAuthor: String(v.music_info?.author || "").trim(),
         title: rawTitle.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`,
         description: rawTitle.slice(0, 300),
         hashtags: [...new Set((rawTitle.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5),
-        playUrl: play
+        playUrl: isPhoto ? images[0] : play
       };
     }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
   }
@@ -458,16 +598,23 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     }
     const id = crypto.randomUUID(), ts = nowIso();
     const tags = nextVid.hashtags.length ? nextVid.hashtags : ["#tiktok", "#webtok"];
+    const isPhoto = nextVid.mediaType === "photo" && Array.isArray(nextVid.images) && nextVid.images.length > 0;
     try {
       await db.execute({
-        sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, created_at) VALUES (?,?,?,?,?,?,?,?)",
-        args: [id, sch.user_id, nextVid.title, nextVid.description || null, nextVid.playUrl, "portrait", JSON.stringify(tags), ts]
+        sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        args: [id, sch.user_id, nextVid.title, nextVid.description || null, nextVid.playUrl, "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? nextVid.images : []), ts]
       });
     } catch {
       await db.execute({
         sql: "INSERT INTO videos (id, user_id, title, video_url, hashtags, created_at) VALUES (?,?,?,?,?,?)",
         args: [id, sch.user_id, nextVid.title, nextVid.playUrl, JSON.stringify(tags), ts]
       });
+    }
+    if (isPhoto && nextVid.audioUrl && /^https?:\/\//i.test(nextVid.audioUrl)) {
+      await db.execute({
+        sql: "INSERT INTO video_sound_tracks (video_id, user_id, title, artist, audio_url, source, cover_url, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, audio_url=excluded.audio_url, source=excluded.source, updated_at=excluded.updated_at",
+        args: [id, sch.user_id, nextVid.audioTitle || `@${sch.tiktok_username} Sound`, nextVid.audioAuthor || `@${sch.tiktok_username}`, nextVid.audioUrl, "tiktok", null, ts]
+      }).catch(() => {});
     }
     posted.push(nextVid.vid);
     const okMsg = `Posted "${nextVid.title}" via ${sourceInfo} at ${ts.slice(11, 16)} UTC`;
