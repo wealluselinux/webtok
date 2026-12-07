@@ -10,6 +10,59 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       return list.map(c => String(c).split(";")[0].trim()).filter(Boolean).join("; ");
     } catch { return ""; }
   }
+  function pickBestImageUrl(urlList) {
+    const arr = (Array.isArray(urlList) ? urlList : [urlList])
+      .map(u => String(u || "").trim())
+      .filter(u => /^https?:\/\//i.test(u));
+    if (!arr.length) return "";
+    // Prefer browser-renderable formats (jpeg/png/webp) over .heic
+    return arr.find(u => !/\.heic(\?|$)/i.test(u)) || arr[0];
+  }
+
+  function findItemStructInScope(parsedJson) {
+    const scope = parsedJson?.__DEFAULT_SCOPE__;
+    if (scope && typeof scope === "object") {
+      for (const k of ["webapp.video-detail", "webapp.photo-detail", "webapp.reflow.video.detail"]) {
+        const st = scope[k]?.itemInfo?.itemStruct;
+        if (st && typeof st === "object") return st;
+      }
+      for (const v of Object.values(scope)) {
+        const st = v?.itemInfo?.itemStruct;
+        if (st && typeof st === "object") return st;
+      }
+    }
+    const items = parsedJson?.ItemModule;
+    if (items && typeof items === "object") {
+      const first = Object.values(items)[0];
+      if (first && typeof first === "object") return first;
+    }
+    return null;
+  }
+
+  async function resolveTikTokUrl(rawUrl) {
+    try {
+      const p = new URL(rawUrl);
+      const isShort = /^(vm|vt|m)\.tiktok\.com$/i.test(p.hostname) || /^\/t\//i.test(p.pathname);
+      if (!isShort) return `${p.origin}${p.pathname}`;
+      const r = await fetch(rawUrl, {
+        method: "GET",
+        redirect: "follow",
+        headers: { "User-Agent": TT_UA, "Accept-Language": "en-US,en;q=0.9" },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (r.url && /(^|\.)tiktok\.com$/i.test(new URL(r.url).hostname)) {
+        const fp = new URL(r.url);
+        return `${fp.origin}${fp.pathname}`;
+      }
+    } catch {}
+    try {
+      const p = new URL(rawUrl);
+      return `${p.origin}${p.pathname}`;
+    } catch {
+      return rawUrl;
+    }
+  }
+
   async function fetchTikTokViaDirect(targetUrl) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 15000);
@@ -26,32 +79,34 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       if (!r.ok) return null;
       const cookie = extractCookieHeader(r);
       const html = await r.text();
-      const m = /<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+      const m = /<script[^>]+id=["'](?:__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE)["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
       if (!m) return null;
       const parsedJson = JSON.parse(m[1]);
-      const item = parsedJson?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
+      const item = findItemStructInScope(parsedJson);
       if (!item) return null;
       const baseHeaders = {
         "User-Agent": TT_UA,
         "Referer": "https://www.tiktok.com/",
         ...(cookie ? { "Cookie": cookie } : {})
       };
-      const rawImages = Array.isArray(item.imagePost?.images) ? item.imagePost.images : [];
+      const rawImages = Array.isArray(item.imagePost?.images)
+        ? item.imagePost.images
+        : (Array.isArray(item.image_post_info?.images) ? item.image_post_info.images : []);
       const images = rawImages
-        .map(im => String(im?.imageURL?.urlList?.[0] || im?.displayImage?.urlList?.[0] || "").trim())
-        .filter(u => /^https?:\/\//i.test(u))
+        .map(im => pickBestImageUrl(im?.imageURL?.urlList || im?.displayImage?.urlList || im?.display_image?.url_list || im?.url))
+        .filter(Boolean)
         .slice(0, 35);
       if (images.length) {
-        const audioUrl = String(item.music?.playUrl || "").trim();
+        const audioUrl = String(item.music?.playUrl || item.music?.play_url?.url_list?.[0] || "").trim();
         return {
           mediaType: "photo",
           images,
           audioUrl: /^https?:\/\//i.test(audioUrl) ? audioUrl : "",
           audioTitle: String(item.music?.title || "").trim(),
-          audioAuthor: String(item.music?.authorName || "").trim(),
+          audioAuthor: String(item.music?.authorName || item.music?.author || "").trim(),
           rawCaption: String(item.desc || "").trim(),
           authorName: String(item.author?.nickname || "").trim(),
-          authorId: String(item.author?.uniqueId || "").trim(),
+          authorId: String(item.author?.uniqueId || item.author?.unique_id || "").trim(),
           headers: baseHeaders
         };
       }
@@ -88,6 +143,8 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
             headers: {
               "User-Agent": TT_UA,
               "Content-Type": "application/x-www-form-urlencoded",
+              "Accept": "application/json, text/javascript, */*; q=0.01",
+              "X-Requested-With": "XMLHttpRequest",
               "Referer": "https://www.tikwm.com/",
               "Origin": "https://www.tikwm.com"
             },
@@ -95,17 +152,29 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
           }
         : {
             signal: ac.signal,
-            headers: { "User-Agent": TT_UA, "Referer": "https://www.tikwm.com/" }
+            headers: {
+              "User-Agent": TT_UA,
+              "Accept": "application/json, text/javascript, */*; q=0.01",
+              "Referer": "https://www.tikwm.com/"
+            }
           };
-      const endpoint = usePost ? "https://www.tikwm.com/api/" : `https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}`;
-      const r = await fetch(endpoint, opts);
-      const j = await r.json().catch(() => null);
+      const endpoint = usePost ? "https://www.tikwm.com/api/" : `https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}&hd=1`;
+      let r = await fetch(endpoint, opts);
+      let j = await r.json().catch(() => null);
+      if (j && j.code === -1 && /limit/i.test(String(j.msg || ""))) {
+        await new Promise(res => setTimeout(res, 1200));
+        r = await fetch(endpoint, opts);
+        j = await r.json().catch(() => null);
+      }
       if (!r.ok || !j || j.code !== 0 || !j.data) return null;
       const normTikwmUrl = u => {
+        if (u && typeof u === "object") u = u.url || u.imageURL?.urlList?.[0] || u.display_image?.url_list?.[0] || "";
         const s = String(u || "").trim();
         return s.startsWith("/") ? `https://www.tikwm.com${s}` : s;
       };
-      const rawImgs = Array.isArray(j.data.images) ? j.data.images : [];
+      const rawImgs = Array.isArray(j.data.images)
+        ? j.data.images
+        : (Array.isArray(j.data.image_post_info?.images) ? j.data.image_post_info.images : []);
       const images = rawImgs.map(normTikwmUrl).filter(u => /^https?:\/\//i.test(u)).slice(0, 35);
       if (images.length) {
         const audioUrl = normTikwmUrl(j.data.music || j.data.music_info?.play || j.data.play || "");
@@ -193,14 +262,25 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     if (!["http:", "https:"].includes(parsed.protocol) || !/(^|\.)tiktok\.com$/i.test(parsed.hostname)) {
       throw new HttpError(400, "Please enter a valid tiktok.com link.");
     }
-    const cleanUrl = `${parsed.origin}${parsed.pathname}`;
-    const result = (await fetchTikTokViaDirect(cleanUrl))
-      || (await fetchTikTokViaTikwm(cleanUrl, true))
-      || (await fetchTikTokViaTikwm(cleanUrl, false))
-      || (await fetchTikTokViaTiklydown(cleanUrl));
+    const cleanUrl = await resolveTikTokUrl(rawUrl);
+    const altUrl = /\/photo\/(\d+)/i.test(cleanUrl)
+      ? cleanUrl.replace(/\/photo\//i, "/video/")
+      : (/\/video\/(\d+)/i.test(cleanUrl) ? cleanUrl.replace(/\/video\//i, "/photo/") : null);
+
+    let result = (await fetchTikTokViaDirect(cleanUrl))
+      || (await fetchTikTokViaTikwm(cleanUrl, true));
+    if (!result && altUrl) {
+      result = await fetchTikTokViaDirect(altUrl);
+    }
+    if (!result) {
+      await new Promise(res => setTimeout(res, 1100));
+      result = (await fetchTikTokViaTikwm(altUrl || cleanUrl, false))
+        || (await fetchTikTokViaTiklydown(cleanUrl));
+    }
 
     const isPhoto = result?.mediaType === "photo" && Array.isArray(result.images) && result.images.length > 0;
     if (!result || (!isPhoto && !result.playUrl)) {
+      console.warn("[tiktok-import] Could not fetch:", rawUrl, "-> resolved:", cleanUrl);
       throw new HttpError(400, "Could not fetch that TikTok post. It may be private, region-locked, or temporarily blocked.");
     }
     const rawCaption = result.rawCaption || "";
