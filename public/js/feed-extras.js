@@ -15,6 +15,12 @@
     .wt-srow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:18px;background:var(--surface);text-decoration:none;color:inherit}
     .wt-srow:hover{background:var(--card)}
     .rail-av{order:-10!important;clip-path:var(--m3-cookie-7)!important;background:var(--card) center/cover;color:var(--primary);font-weight:700;font-size:18px;text-decoration:none}
+    .rail-av.is-live{clip-path:none!important;border-radius:50%!important;border:3px solid #e11d48!important;box-shadow:0 0 0 3px rgba(225,29,72,.35);position:relative;overflow:visible!important}
+    .rail-av.is-live::after{content:"LIVE";position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);background:#e11d48;color:#fff;font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;letter-spacing:.05em;line-height:1.3}
+    #wt-live-fyp-bar{position:fixed;top:14px;left:calc(var(--sbw,0px) + 16px);z-index:24;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100vw - var(--sbw,0px) - 240px)}
+    .wt-live-chip{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:#e11d48;color:#fff;font-size:12.5px;font-weight:800;text-decoration:none;box-shadow:0 6px 18px rgba(225,29,72,.35)}
+    .wt-live-chip .dot{width:7px;height:7px;border-radius:50%;background:#fff}
+    @media(max-width:800px){#wt-live-fyp-bar{left:12px;top:58px;max-width:calc(100vw - 24px)}}
     .rail-snd{order:99!important;text-decoration:none;color:var(--text);padding:4px}
     .rail-snd small{max-width:54px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
     .wt-vid-banner{position:absolute;top:12px;left:12px;right:12px;z-index:5;padding:8px 14px;border-radius:18px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#16121e;box-shadow:0 6px 20px #0005;pointer-events:none;overflow:hidden}
@@ -24,9 +30,68 @@
 
   const tools = document.createElement("div");
   tools.id = "wt-top-tools";
-  tools.innerHTML = `<button type="button" class="wt-pill" id="wtSearchBtn"><span class="ms" style="font-size:18px">search</span><span class="wt-pill-txt">Users</span></button>
+  const getShowLive = () => { try { return JSON.parse(localStorage.getItem("wt_theme") || "{}").showLiveOnFyp !== false; } catch { return true; } };
+  const setShowLive = on => {
+    try {
+      const t = JSON.parse(localStorage.getItem("wt_theme") || "{}");
+      t.showLiveOnFyp = !!on;
+      localStorage.setItem("wt_theme", JSON.stringify(t));
+      if (typeof window.saveTheme === "function") window.saveTheme({ showLiveOnFyp: !!on }).catch(() => {});
+    } catch {}
+  };
+  tools.innerHTML = `<button type="button" class="wt-pill" id="wtLiveToggleBtn" title="Toggle Live streams on For You page"><span class="ms" style="font-size:18px;color:#e11d48">sensors</span><span class="wt-pill-txt" id="wtLiveToggleTxt">${getShowLive() ? "Live: On" : "Live: Off"}</span></button>
+    <button type="button" class="wt-pill" id="wtSearchBtn"><span class="ms" style="font-size:18px">search</span><span class="wt-pill-txt">Users</span></button>
     <a class="wt-pill" id="wtSoundsBtn" href="/sounds"><span class="ms" style="font-size:18px">music_note</span><span class="wt-pill-txt">Sounds</span></a>`;
   document.body.appendChild(tools);
+
+  const liveBar = document.createElement("div");
+  liveBar.id = "wt-live-fyp-bar";
+  document.body.appendChild(liveBar);
+
+  let liveByUser = {};
+  async function refreshLiveStatus() {
+    try {
+      const r = await fetch("/api/live");
+      const list = (await r.json())?.data || [];
+      liveByUser = {};
+      list.forEach(s => { if (s.username) liveByUser[s.username.toLowerCase()] = s; });
+
+      // Update FYP Live Now bar (hidden when user turns Live off on FYP!)
+      liveBar.innerHTML = "";
+      if (getShowLive() && list.length) {
+        list.slice(0, 3).forEach(s => {
+          const a = document.createElement("a");
+          a.className = "wt-live-chip";
+          a.href = "/live#s=" + encodeURIComponent(s.id);
+          a.innerHTML = `<span class="dot"></span><span>LIVE · @${(s.username || "host").replace(/</g, "&lt;")} (${s.viewer_count || 0})</span>`;
+          liveBar.appendChild(a);
+        });
+      }
+
+      // Apply or remove LIVE ring on feed avatars
+      document.querySelectorAll(".rail-av[data-uname]").forEach(av => {
+        const st = liveByUser[(av.dataset.uname || "").toLowerCase()];
+        if (st) {
+          av.classList.add("is-live");
+          av.href = "/live#s=" + encodeURIComponent(st.id);
+          av.title = `@${st.username} is LIVE! Click to watch`;
+        } else {
+          av.classList.remove("is-live");
+          av.href = "/profile?u=" + encodeURIComponent(av.dataset.uname);
+          av.title = "@" + av.dataset.uname;
+        }
+      });
+    } catch {}
+  }
+
+  document.getElementById("wtLiveToggleBtn").onclick = () => {
+    const next = !getShowLive();
+    setShowLive(next);
+    document.getElementById("wtLiveToggleTxt").textContent = next ? "Live: On" : "Live: Off";
+    refreshLiveStatus();
+  };
+  refreshLiveStatus();
+  setInterval(refreshLiveStatus, 20000);
 
   const sDlg = document.createElement("dialog");
   sDlg.id = "wt-search-dlg";
@@ -114,9 +179,11 @@
 
       if (rail && uname && !rail.querySelector(".rail-av")) {
         const av = document.createElement("a");
-        av.className = "fab rail-av";
-        av.href = "/profile?u=" + encodeURIComponent(uname);
-        av.title = "@" + uname;
+        const liveStream = liveByUser[uname.toLowerCase()];
+        av.className = "fab rail-av" + (liveStream ? " is-live" : "");
+        av.dataset.uname = uname;
+        av.href = liveStream ? ("/live#s=" + encodeURIComponent(liveStream.id)) : ("/profile?u=" + encodeURIComponent(uname));
+        av.title = liveStream ? `@${uname} is LIVE! Click to watch` : ("@" + uname);
         if (p?.avatar_url) av.style.backgroundImage = `url(${p.avatar_url})`;
         else av.textContent = (p?.display_name || uname || "U")[0].toUpperCase();
         rail.insertBefore(av, rail.firstChild);

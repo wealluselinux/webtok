@@ -51,6 +51,7 @@ const items=[
   ["explore","explore","Explore","/scroll"],
   ["following","person_check","Following","/scroll#following"],
   ["friends","group","Friends","/scroll#friends"],
+  ["live","sensors","Live","/live"],
   ["upload","add_box","Upload","/upload"],
   ["games","sports_esports","Games","/games"],
   ["activity","notifications","Activity","/activity"],
@@ -110,6 +111,7 @@ mobDrawer.innerHTML=`
   <a class="mob-it" href="/scroll#friends"><span class="ms">group</span>Friends</a>
   <div class="sb-mob-sec">Apps</div>
   <a class="mob-it" href="/games"><span class="ms">sports_esports</span>Games</a>
+  <a class="mob-it" href="/live"><span class="ms" style="color:#f43f5e">sensors</span>Live Streams</a>
   <a class="mob-it" href="/activity"><span class="ms">notifications</span>Activity</a>
   <a class="mob-it" href="/messages"><span class="ms">chat_bubble</span>Messages</a>
   <a class="mob-it" href="/servers"><span class="ms">hub</span>Servers</a>
@@ -293,5 +295,172 @@ mobIn.addEventListener("input",()=>{
 mobDrawer.querySelector("#sb-mob-q").onsubmit=e=>{e.preventDefault();const q=mobIn.value.trim();if(q){closeMobDrawer();location.href="/scroll#search="+encodeURIComponent(q);}};
 
 nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();if(nav.querySelector("#sbadmin")?.classList.contains("hidden"))checkStaffAndUnread();nav.querySelector("#sbmenu").classList.toggle("open");};
+
+/* Mini side-drawer next to sidebar for Messages & Activity while scrolling */
+if (page === "scroll" || (page === "home" && document.getElementById("feed"))) {
+  const miniCss = `
+    #sb-mini-drawer{
+      position:fixed;top:0;bottom:0;left:var(--sbw,248px);width:336px;max-width:calc(100vw - var(--sbw,248px));
+      z-index:29;background:var(--md-sys-color-surface-container-low,var(--bg));
+      border-right:1px solid var(--md-sys-color-outline-variant,var(--surface));
+      border-radius:0 28px 28px 0;box-shadow:12px 0 36px rgba(0,0,0,.22);
+      display:flex;flex-direction:column;transform:translateX(-110%);opacity:0;pointer-events:none;
+      transition:transform .24s cubic-bezier(.2,.9,.3,1.08),opacity .18s ease;
+    }
+    #sb-mini-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
+    .sbm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 16px 12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
+    .sbm-head h3{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}
+    .sbm-list{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+    .sbm-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px;background:var(--md-sys-color-surface-container,var(--surface));text-decoration:none;color:var(--text);transition:background .15s,transform .15s}
+    .sbm-row:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
+    .sbm-av{width:40px;height:40px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:700;font-size:15px;background-size:cover;background-position:center;flex-shrink:0}
+    .sbm-meta{min-width:0;flex:1}
+    .sbm-meta b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sbm-meta small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sbm-foot{padding:10px 14px 14px;border-top:1px solid var(--md-sys-color-outline-variant,var(--surface));display:flex;justify-content:center}
+    @media(max-width:800px){#sb-mini-drawer{display:none!important}}
+  `;
+  document.head.insertAdjacentHTML("beforeend", "<style>" + miniCss + "</style>");
+  const mini = document.createElement("aside");
+  mini.id = "sb-mini-drawer";
+  mini.innerHTML = `<div class="sbm-head"><h3 id="sbmTitle">Messages</h3><button type="button" class="it" id="sbmClose" style="width:36px;height:36px;min-height:36px;padding:0;justify-content:center" aria-label="Close"><span class="ms">close</span></button></div><div class="sbm-list" id="sbmList"></div><div class="sbm-foot"><a class="it act" id="sbmFullLink" href="/messages" style="justify-content:center;min-height:40px;padding:8px 16px">Open full page</a></div>`;
+  document.body.appendChild(mini);
+
+  let miniMode = "";
+  const closeMini = () => { miniMode = ""; mini.classList.remove("open"); };
+  mini.querySelector("#sbmClose").onclick = closeMini;
+
+  async function openMiniDrawer(kind) {
+    if (miniMode === kind && mini.classList.contains("open")) { closeMini(); return; }
+    miniMode = kind;
+    mini.classList.add("open");
+    const titleEl = mini.querySelector("#sbmTitle");
+    const listEl = mini.querySelector("#sbmList");
+    const fullLink = mini.querySelector("#sbmFullLink");
+    titleEl.innerHTML = kind === "messages"
+      ? '<span class="ms" style="color:var(--primary)">chat_bubble</span>Messages'
+      : '<span class="ms" style="color:var(--primary)">notifications</span>Activity';
+    fullLink.href = kind === "messages" ? "/messages" : "/activity";
+    fullLink.textContent = kind === "messages" ? "Open full Messages" : "Open full Activity";
+    listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Loading…</div>';
+
+    const client = getSb();
+    if (!client) { listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Sign in to view.</div>'; return; }
+    const { data: sd } = await client.auth.getSession().catch(() => ({ data: null }));
+    const me = sd?.session?.user;
+    if (!me) {
+      listEl.innerHTML = '<div style="padding:18px;text-align:center;font-size:13px"><p style="color:var(--muted);margin-bottom:10px">Sign in to see your ' + kind + '.</p><a class="it act" href="/login" style="justify-content:center">Sign in</a></div>';
+      return;
+    }
+
+    if (kind === "messages") {
+      try {
+        const [a, b, mRes] = await Promise.all([
+          client.from("follows").select("following_id").eq("follower_id", me.id),
+          client.from("follows").select("follower_id").eq("following_id", me.id),
+          client.from("messages").select("sender_id,recipient_id,body,created_at").order("created_at", { ascending: false }).limit(60)
+        ]);
+        const mine = new Set((a.data || []).map(r => r.following_id));
+        const friendIds = (b.data || []).map(r => r.follower_id).filter(id => mine.has(id));
+        const lastMsg = {};
+        (mRes.data || []).forEach(m => {
+          const peer = m.sender_id === me.id ? m.recipient_id : m.sender_id;
+          if (peer && !lastMsg[peer]) lastMsg[peer] = m;
+        });
+        const allIds = [...new Set([...Object.keys(lastMsg), ...friendIds])].filter(id => id && id !== me.id);
+        if (!allIds.length) {
+          listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">No messages yet. Follow friends mutually to start chatting!</div>';
+          return;
+        }
+        const { data: profs } = await client.from("profiles").select("id,username,display_name,avatar_url").in("id", allIds);
+        const pMap = Object.fromEntries((profs || []).map(p => [p.id, p]));
+        allIds.sort((x, y) => (Date.parse(lastMsg[y]?.created_at || 0) || 0) - (Date.parse(lastMsg[x]?.created_at || 0) || 0));
+        listEl.innerHTML = "";
+        allIds.forEach(pid => {
+          const p = pMap[pid]; if (!p) return;
+          const lm = lastMsg[pid];
+          let prevTxt = lm ? lm.body : "@" + p.username;
+          if (/^\[server_invite:/.test(prevTxt)) prevTxt = "Sent a Server Invite";
+          else if (/^\[game_invite:/.test(prevTxt)) prevTxt = "Sent a Game Invite";
+          else if (/^\[video_share:/.test(prevTxt)) prevTxt = "Shared a video";
+          else if (/^\[sticker/.test(prevTxt)) prevTxt = "Sent a sticker";
+          if (lm && lm.sender_id === me.id) prevTxt = "You: " + prevTxt;
+          const init = esc((p.display_name || p.username || "U")[0].toUpperCase());
+          const av = p.avatar_url ? `style="background-image:url(${esc(p.avatar_url)})"` : "";
+          const row = document.createElement("a");
+          row.className = "sbm-row";
+          row.href = "/messages#" + encodeURIComponent(pid);
+          row.innerHTML = `<div class="sbm-av" ${av}>${p.avatar_url ? "" : init}</div><div class="sbm-meta"><b>${esc(p.display_name || p.username)}</b><small>${esc(prevTxt)}</small></div>`;
+          listEl.appendChild(row);
+        });
+      } catch {
+        listEl.innerHTML = '<div style="padding:18px;color:var(--bad,#ef4444);font-size:13px">Could not load messages.</div>';
+      }
+    } else {
+      try {
+        const [myVidsRes, followersRes] = await Promise.all([
+          client.from("videos").select("id,title").eq("user_id", me.id),
+          client.from("follows").select("follower_id,created_at").eq("following_id", me.id).order("created_at", { ascending: false }).limit(20)
+        ]);
+        const myVids = myVidsRes.data || [];
+        const vidMap = Object.fromEntries(myVids.map(v => [v.id, v.title]));
+        const vidIds = myVids.map(v => v.id);
+        const [likesRes, cmtsRes] = await Promise.all([
+          vidIds.length ? client.from("likes").select("video_id,user_id,created_at").in("video_id", vidIds).neq("user_id", me.id).order("created_at", { ascending: false }).limit(20) : { data: [] },
+          vidIds.length ? client.from("comments").select("video_id,user_id,text,created_at").in("video_id", vidIds).neq("user_id", me.id).order("created_at", { ascending: false }).limit(20) : { data: [] }
+        ]);
+        const evs = [];
+        (followersRes.data || []).forEach(f => evs.push({ type: "follow", uid: f.follower_id, at: f.created_at }));
+        (likesRes.data || []).forEach(l => evs.push({ type: "like", uid: l.user_id, vid: l.video_id, at: l.created_at }));
+        (cmtsRes.data || []).forEach(c => evs.push({ type: "comment", uid: c.user_id, vid: c.video_id, text: c.text, at: c.created_at }));
+        evs.sort((x, y) => new Date(y.at) - new Date(x.at));
+        if (!evs.length) {
+          listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">No recent activity yet.</div>';
+          return;
+        }
+        const uids = [...new Set(evs.map(e => e.uid))];
+        const { data: profs } = await client.from("profiles").select("id,username,display_name,avatar_url").in("id", uids);
+        const pMap = Object.fromEntries((profs || []).map(p => [p.id, p]));
+        listEl.innerHTML = "";
+        evs.slice(0, 30).forEach(ev => {
+          const p = pMap[ev.uid] || { username: "user", display_name: "User" };
+          const init = esc((p.display_name || p.username || "U")[0].toUpperCase());
+          const av = p.avatar_url ? `style="background-image:url(${esc(p.avatar_url)})"` : "";
+          const desc = ev.type === "follow" ? "started following you"
+            : ev.type === "like" ? `liked "${vidMap[ev.vid] || "your video"}"`
+            : `commented: ${/^\[sticker/.test(ev.text || "") ? "Sent a sticker" : (ev.text || "")}`;
+          const row = document.createElement("a");
+          row.className = "sbm-row";
+          row.href = ev.vid ? "/scroll#v=" + encodeURIComponent(ev.vid) : "/profile?u=" + encodeURIComponent(p.username);
+          if (ev.vid) row.onclick = () => closeMini();
+          row.innerHTML = `<div class="sbm-av" ${av}>${p.avatar_url ? "" : init}</div><div class="sbm-meta"><b>@${esc(p.username)}</b><small>${esc(desc)}</small></div>`;
+          listEl.appendChild(row);
+        });
+      } catch {
+        listEl.innerHTML = '<div style="padding:18px;color:var(--bad,#ef4444);font-size:13px">Could not load activity.</div>';
+      }
+    }
+  }
+
+  nav.addEventListener("click", e => {
+    if (window.innerWidth <= 800) return;
+    const msgLink = e.target.closest('a[data-id="messages"]');
+    if (msgLink && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      openMiniDrawer("messages");
+      return;
+    }
+    const actLink = e.target.closest('a[data-id="activity"]');
+    if (actLink && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      openMiniDrawer("activity");
+      return;
+    }
+  }, true);
+
+  document.addEventListener("click", e => {
+    if (mini.classList.contains("open") && !mini.contains(e.target) && !nav.contains(e.target)) closeMini();
+  });
+}
 nav.querySelector("#sbout").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/"};
 })();
