@@ -47,29 +47,32 @@ body.has-sb #bar{display:none!important}
 #wt-mob-topbar,#sb-mob-menu-btn,#sb-mob-backdrop,#sb-mob-drawer{display:none}
 #sb-mob-drawer .hidden{display:none!important}
 
-/* Unified M3 Slide-Out Side Menu (Upload, Following & Friends, Messages, Profile & Activity) */
+/* Compact M3 Floating Pop-up Menu (For You/Explore, Following/Friends, Upload, Messages, Profile) */
 #sb-side-drawer{
-  position:fixed;top:0;bottom:0;left:var(--sbw,248px);width:328px;max-width:calc(100vw - var(--sbw,248px));
-  z-index:29;background:var(--md-sys-color-surface-container-low,var(--bg));
-  border-right:1px solid var(--md-sys-color-outline-variant,var(--surface));
-  border-radius:0 28px 28px 0;box-shadow:12px 0 36px rgba(0,0,0,.22);
-  display:flex;flex-direction:column;transform:translateX(-110%);opacity:0;pointer-events:none;
-  transition:transform .24s cubic-bezier(.2,.9,.3,1.08),opacity .18s ease;
+  position:fixed;top:96px;left:calc(var(--sbw,248px) + 10px);width:260px;max-width:calc(100vw - var(--sbw,248px) - 20px);
+  max-height:min(76vh,540px);
+  z-index:45;background:var(--md-sys-color-surface-container-high,var(--card));
+  border:1px solid var(--md-sys-color-outline-variant,var(--surface));
+  border-radius:24px;box-shadow:0 12px 32px rgba(0,0,0,.26);
+  display:flex;flex-direction:column;transform:translateX(-8px) scale(.96);opacity:0;pointer-events:none;
+  transition:transform .18s cubic-bezier(.2,.9,.3,1.1),opacity .15s ease;
 }
-#sb-side-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
-.sbd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:18px 16px 12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
-.sbd-head h3{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--text)}
-.sbd-close{width:36px;height:36px;border-radius:9999px;border:0;background:transparent;color:var(--text);display:grid;place-items:center;cursor:pointer;transition:background .15s}
-.sbd-close:hover{background:color-mix(in srgb,var(--text) 10%,transparent)}
-.sbd-body{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
-.sbd-action{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:20px;border:1px solid var(--md-sys-color-outline-variant,transparent);background:var(--md-sys-color-surface-container,var(--surface));color:var(--text);text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:background .16s,transform .16s}
-.sbd-action:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
+#sb-side-drawer.wide{width:310px}
+#sb-side-drawer.open{transform:translateX(0) scale(1);opacity:1;pointer-events:auto}
+.sbd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px}
+.sbd-head h3{margin:0;font-size:14px;font-weight:700;display:flex;align-items:center;gap:7px;color:var(--muted)}
+.sbd-close{width:30px;height:30px;border-radius:9999px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s}
+.sbd-close:hover{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}
+.sbd-body{flex:1;overflow-y:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:4px}
+.sbd-action{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:16px;border:0;background:transparent;color:var(--text);text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:background .15s,transform .14s}
+.sbd-action:hover{background:color-mix(in srgb,var(--text) 8%,transparent);transform:translateX(2px)}
 .sbd-action:active{transform:scale(.98)}
-.sbd-ico{width:40px;height:40px;border-radius:14px;background:var(--md-sys-color-secondary-container,var(--card));color:var(--md-sys-color-on-secondary-container,var(--primary));display:grid;place-items:center;flex-shrink:0}
+.sbd-ico{width:34px;height:34px;border-radius:12px;background:var(--md-sys-color-secondary-container,var(--surface));color:var(--md-sys-color-on-secondary-container,var(--primary));display:grid;place-items:center;flex-shrink:0}
+.sbd-ico .ms{font-size:20px}
 .sbd-ico.live{background:rgba(225,29,72,.16);color:#f43f5e}
 .sbd-txt{min-width:0;flex:1}
-.sbd-txt b{display:block;font-size:14px;font-weight:700}
-.sbd-txt small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.sbd-txt b{display:block;font-size:13.5px;font-weight:700}
+.sbd-txt small{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
 .sbd-sec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 6px 2px}
 .sbd-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px;background:var(--md-sys-color-surface-container,var(--surface));text-decoration:none;color:var(--text);transition:background .15s,transform .15s}
 .sbd-row:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
@@ -102,7 +105,7 @@ body.has-sb #bar{display:none!important}
 document.head.insertAdjacentHTML("beforeend","<style>"+css+"</style>");
 
 const items=[
-  ["fyp","auto_awesome","For You","/scroll#fyp"],
+  ["fyp","auto_awesome","For You",null],
   ["following","group","Following",null],
   ["upload","add_box","Upload",null],
   ["games","sports_esports","Games","/games"],
@@ -180,6 +183,7 @@ mobDrawer.innerHTML=`
   <div class="sb-mob-sres hidden" id="sb-mob-sres"></div>
   <div class="sb-mob-sec">Feeds</div>
   <a class="mob-it" href="/scroll#fyp"><span class="ms">auto_awesome</span>For You</a>
+  <a class="mob-it" href="/scroll"><span class="ms">explore</span>Explore</a>
   <a class="mob-it" href="/scroll#following"><span class="ms">person_check</span>Following</a>
   <a class="mob-it" href="/scroll#friends"><span class="ms">group</span>Friends</a>
   <div class="sb-mob-sec">Create</div>
@@ -453,16 +457,38 @@ async function loadScrollActivityInto(container){
   }
 }
 
-function openSideDrawer(kind){
+function openSideDrawer(kind, anchorEl){
   if(drawerMode===kind&&sideDrawer.classList.contains("open")){closeSideDrawer();return;}
   nav.querySelector("#sbmenu").classList.remove("open");
   drawerMode=kind;
+  const isWide=(kind==="messages"||kind==="profile")&&isScrollFeed&&window.innerWidth>800;
+  sideDrawer.classList.toggle("wide",isWide);
+  if(window.innerWidth>800){
+    const btn=anchorEl||nav.querySelector(`button[data-drawer="${kind}"]`);
+    const rect=btn?btn.getBoundingClientRect():null;
+    const estH=isWide?440:260;
+    const topPos=rect?Math.max(12,Math.min(window.innerHeight-estH-12,rect.top-6)):80;
+    sideDrawer.style.top=topPos+"px";
+  }else{
+    sideDrawer.style.top="";
+  }
   sideDrawer.classList.add("open");
   const titleEl=sideDrawer.querySelector("#sbdTitle");
   const bodyEl=sideDrawer.querySelector("#sbdBody");
   bodyEl.innerHTML="";
 
-  if(kind==="upload"){
+  if(kind==="fyp"){
+    titleEl.innerHTML='<span class="ms fill" style="color:var(--primary);font-size:18px">auto_awesome</span>Feeds';
+    bodyEl.innerHTML=`
+      <a class="sbd-action" href="/scroll#fyp">
+        <span class="sbd-ico"><span class="ms fill">auto_awesome</span></span>
+        <span class="sbd-txt"><b>For You</b><small>Personalized unwatched videos</small></span>
+      </a>
+      <a class="sbd-action" href="/scroll">
+        <span class="sbd-ico"><span class="ms fill">explore</span></span>
+        <span class="sbd-txt"><b>Explore</b><small>Browse all latest videos</small></span>
+      </a>`;
+  }else if(kind==="upload"){
     titleEl.innerHTML='<span class="ms fill" style="color:var(--primary)">add_box</span>Create &amp; Upload';
     bodyEl.innerHTML=`
       <a class="sbd-action" href="/upload#videos">
@@ -534,7 +560,7 @@ window.wtOpenSideDrawer=openSideDrawer;
 nav.querySelectorAll("button[data-drawer]").forEach(btn=>{
   btn.onclick=e=>{
     e.stopPropagation();
-    openSideDrawer(btn.dataset.drawer);
+    openSideDrawer(btn.dataset.drawer, btn);
   };
 });
 

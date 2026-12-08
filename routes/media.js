@@ -74,6 +74,16 @@ module.exports = function mountMedia({ app, db, run, wrap, uidFrom, HttpError, l
     return { data: true, error: null };
   }));
 
+  app.get("/api/video-views", wrap(async req => {
+    const ids = String(req.query.ids || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 100);
+    if (!ids.length) return { data: {}, error: null };
+    const ph = ids.map(() => "?").join(",");
+    const rows = await run(`SELECT video_id, COUNT(*) AS c FROM video_views WHERE video_id IN (${ph}) GROUP BY video_id`, ids);
+    const out = {};
+    rows.forEach(r => { out[r.video_id] = Number(r.c || 0); });
+    return { data: out, error: null };
+  }));
+
   app.get("/api/video-sounds", wrap(async req => {
     const ids = String(req.query.ids || "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 50);
     if (!ids.length) return { data: {}, error: null };
