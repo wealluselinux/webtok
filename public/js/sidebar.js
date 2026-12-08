@@ -34,7 +34,7 @@ body.wt-leaving #feed,body.wt-leaving #app,body.wt-leaving #landing,body.wt-leav
 #sb .it.act:hover{background:color-mix(in srgb,var(--md-sys-color-on-secondary-container,var(--primary)) 8%,var(--md-sys-color-secondary-container,var(--surface)))}
 #sb .it.act .ms{font-variation-settings:'FILL' 1;transform:scale(1.1)}
 #sb .it .sb-chev{margin-left:auto;font-size:18px;opacity:.55;transition:opacity .16s ease}
-#sb-collapse-btn{margin-top:auto!important;justify-content:center!important;background:var(--md-sys-color-surface-container-high,var(--surface))!important;color:var(--text)!important}
+#sb-collapse-btn{order:9999!important;margin-top:auto!important;justify-content:center!important;background:var(--md-sys-color-surface-container-high,var(--surface))!important;color:var(--text)!important}
 #sb-collapse-btn .ms{transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
 body.sb-collapsed{--sbw:76px}
 @media(min-width:801px){
