@@ -25,40 +25,92 @@ body.wt-leaving #feed,body.wt-leaving #app,body.wt-leaving #landing,body.wt-leav
 #sb .srch-meta{min-width:0;flex:1}
 #sb .srch-meta b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sb .srch-meta small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#sb .it{display:flex;align-items:center;gap:14px;min-height:48px;padding:10px 16px;border-radius:9999px;color:var(--md-sys-color-on-surface-variant,var(--text));text-decoration:none;font-weight:600;font-size:14px;background:none;border:0;font-family:inherit;cursor:pointer;width:100%;text-align:left;transition:background .18s,color .18s,transform .22s var(--md-sys-motion-spring-spatial,cubic-bezier(.34,1.56,.64,1))}
+#sb .it{display:flex;align-items:center;gap:14px;min-height:48px;padding:10px 16px;border-radius:9999px;color:var(--md-sys-color-on-surface-variant,var(--text));text-decoration:none;font-weight:600;font-size:14px;background:none;border:0;font-family:inherit;cursor:pointer;width:100%;text-align:left;position:relative;transition:background .18s,color .18s,transform .22s var(--md-sys-motion-spring-spatial,cubic-bezier(.34,1.56,.64,1))}
 #sb .it:hover{background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);transform:translateX(2px)}
 #sb .it:active{transform:scale(.96)}
 #sb .it.act{color:var(--md-sys-color-on-secondary-container,var(--primary));background:var(--md-sys-color-secondary-container,var(--surface));font-weight:700}
 #sb .it.act:hover{background:color-mix(in srgb,var(--md-sys-color-on-secondary-container,var(--primary)) 8%,var(--md-sys-color-secondary-container,var(--surface)))}
 #sb .it.act .ms{font-variation-settings:'FILL' 1;transform:scale(1.1)}
-#sb .it{position:relative}
+#sb .it .sb-chev{margin-left:auto;font-size:18px;opacity:.55}
 #sb .msg-dot{width:9px;height:9px;border-radius:50%;background:var(--primary,#d0bcff);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#d0bcff) 25%,transparent);margin-left:auto;flex-shrink:0}
 #sb .msg-dot.hidden{display:none}
-@media(max-width:800px){#sb .msg-dot{position:absolute;top:8px;right:8px;margin:0}}
-#sb .menu{position:fixed;bottom:72px;left:12px;width:224px;background:var(--md-sys-color-surface-container-high,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:8px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:none;z-index:45}
+#sb > #sb-global-chat,#sb > #wtStreakBtn,#sbmenu > #sbshop{display:none!important}
+#sb .menu{position:fixed;bottom:72px;left:12px;width:236px;background:var(--md-sys-color-surface-container-high,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:8px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:none;z-index:45;max-height:75vh;overflow-y:auto}
 #sb .menu.open{display:block;animation:wtMenuPop .18s cubic-bezier(.2,.9,.3,1.1)}
+#sb .menu .sub-grp{display:none;flex-direction:column;gap:2px;margin:2px 0 4px 12px;padding-left:10px;border-left:2px solid var(--md-sys-color-outline-variant,var(--surface))}
+#sb .menu .sub-grp.open{display:flex}
+#sb .menu .sub-grp .it{min-height:40px;padding:8px 12px;font-size:13px}
+#sb .menu .it.sub-toggle .sb-chev{transition:transform .18s ease}
+#sb .menu .it.sub-toggle.open .sb-chev{transform:rotate(180deg)}
 body.has-sb #feed,body.has-sb #landing{left:var(--sbw);bottom:var(--sbh)}
 body.has-sb #bar{display:none!important}
 #wt-mob-topbar,#sb-mob-menu-btn,#sb-mob-backdrop,#sb-mob-drawer{display:none}
 #sb-mob-drawer .hidden{display:none!important}
-@media(max-width:800px){:root{--sbw:0px;--sbh:62px}
- #sb{top:auto;width:100%;height:var(--sbh);flex-direction:row;justify-content:space-around;align-items:center;padding:0 6px;border-right:0;border-top:1px solid var(--surface);overflow:visible}
- #sb .brand,#sb .srch-wrap,#sb .lbl{display:none}#sb .it{width:auto;padding:12px}#sb .it:hover{transform:none}#sb .menu{bottom:70px;left:auto;right:8px;width:220px}}
-@media(prefers-reduced-motion:reduce){body.has-sb #feed,body.has-sb #app,body.has-sb #landing,body.has-sb main,#sb *{animation:none!important;transition:none!important}}`;
+
+/* Unified M3 Slide-Out Side Menu (Upload, Following & Friends, Messages, Profile & Activity) */
+#sb-side-drawer{
+  position:fixed;top:0;bottom:0;left:var(--sbw,248px);width:328px;max-width:calc(100vw - var(--sbw,248px));
+  z-index:29;background:var(--md-sys-color-surface-container-low,var(--bg));
+  border-right:1px solid var(--md-sys-color-outline-variant,var(--surface));
+  border-radius:0 28px 28px 0;box-shadow:12px 0 36px rgba(0,0,0,.22);
+  display:flex;flex-direction:column;transform:translateX(-110%);opacity:0;pointer-events:none;
+  transition:transform .24s cubic-bezier(.2,.9,.3,1.08),opacity .18s ease;
+}
+#sb-side-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
+.sbd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:18px 16px 12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
+.sbd-head h3{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--text)}
+.sbd-close{width:36px;height:36px;border-radius:9999px;border:0;background:transparent;color:var(--text);display:grid;place-items:center;cursor:pointer;transition:background .15s}
+.sbd-close:hover{background:color-mix(in srgb,var(--text) 10%,transparent)}
+.sbd-body{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.sbd-action{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:20px;border:1px solid var(--md-sys-color-outline-variant,transparent);background:var(--md-sys-color-surface-container,var(--surface));color:var(--text);text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:background .16s,transform .16s}
+.sbd-action:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
+.sbd-action:active{transform:scale(.98)}
+.sbd-ico{width:40px;height:40px;border-radius:14px;background:var(--md-sys-color-secondary-container,var(--card));color:var(--md-sys-color-on-secondary-container,var(--primary));display:grid;place-items:center;flex-shrink:0}
+.sbd-ico.live{background:rgba(225,29,72,.16);color:#f43f5e}
+.sbd-txt{min-width:0;flex:1}
+.sbd-txt b{display:block;font-size:14px;font-weight:700}
+.sbd-txt small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.sbd-sec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 6px 2px}
+.sbd-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px;background:var(--md-sys-color-surface-container,var(--surface));text-decoration:none;color:var(--text);transition:background .15s,transform .15s}
+.sbd-row:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
+.sbd-av{width:38px;height:38px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:700;font-size:14px;background-size:cover;background-position:center;flex-shrink:0}
+.sbd-meta{min-width:0;flex:1}
+.sbd-meta b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbd-meta small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+@media(min-width:801px){
+  #sb-mob-menu-btn{display:none!important}
+}
+@media(max-width:800px){
+  :root{--sbw:0px;--sbh:62px}
+  #sb{top:auto;width:100%;height:var(--sbh);flex-direction:row;justify-content:space-around;align-items:center;padding:0 6px;border-right:0;border-top:1px solid var(--surface);overflow:visible}
+  #sb .brand,#sb .srch-wrap,#sb .lbl,#sb .sb-chev{display:none}
+  #sb .it{width:auto;padding:10px}
+  #sb .it:hover{transform:none}
+  #sb .msg-dot{position:absolute;top:8px;right:8px;margin:0}
+  #sb .menu{bottom:70px;left:auto;right:8px;width:236px}
+  #sb-mob-menu-btn{display:flex}
+  #sb-side-drawer{
+    top:auto;left:10px;right:10px;bottom:calc(var(--sbh) + 10px);width:auto;max-width:none;max-height:68vh;
+    border-right:0;border:1px solid var(--md-sys-color-outline-variant,var(--surface));
+    border-radius:28px;box-shadow:0 12px 36px rgba(0,0,0,.35);
+    transform:translateY(24px);
+  }
+  #sb-side-drawer.open{transform:translateY(0)}
+}
+@media(prefers-reduced-motion:reduce){body.has-sb #feed,body.has-sb #app,body.has-sb #landing,body.has-sb main,#sb *,#sb-side-drawer{animation:none!important;transition:none!important}}`;
 document.head.insertAdjacentHTML("beforeend","<style>"+css+"</style>");
+
 const items=[
   ["fyp","auto_awesome","For You","/scroll#fyp"],
-  ["explore","explore","Explore","/scroll"],
-  ["following","person_check","Following","/scroll#following"],
-  ["friends","group","Friends","/scroll#friends"],
-  ["live","sensors","Live","/live"],
-  ["upload","add_box","Upload","/upload"],
+  ["following","group","Following",null],
+  ["upload","add_box","Upload",null],
   ["games","sports_esports","Games","/games"],
-  ["activity","notifications","Activity","/activity"],
-  ["messages","chat_bubble","Messages","/messages"],
-  ["servers","hub","Servers","/servers"],
-  ["profile","account_circle","Profile","/profile"]
+  ["shop","storefront","Shop","/shop"],
+  ["messages","chat_bubble","Messages",null],
+  ["profile","account_circle","Profile",null]
 ];
+
 const page=document.body.dataset.page||"home";
 const nav=document.createElement("nav");nav.id="sb";
 nav.innerHTML=`<a class="brand" href="/"><img src="/images/logo.png" alt=""><span>Web Tok</span></a>
@@ -66,19 +118,41 @@ nav.innerHTML=`<a class="brand" href="/"><img src="/images/logo.png" alt=""><spa
   <form class="srch" id="sbq"><span class="ms">search</span><input placeholder="Search users or videos" aria-label="Search"></form>
   <div class="srch-res hidden" id="sbq-res"></div>
 </div>`+
-items.map(([id,ic,l,h])=>h?`<a class="it" data-id="${id}" href="${h}"><span class="ms">${ic}</span><span class="lbl">${l}</span>${id==="messages"?'<span class="msg-dot hidden" id="sb-msg-dot"></span>':""}</a>`:`<button class="it" data-id="${id}"><span class="ms">${ic}</span><span class="lbl">${l}</span></button>`).join("")+
-`<button class="it" id="sb-mob-menu-btn" aria-label="Menu"><span class="ms">menu</span><span class="lbl">Menu</span></button>`+
-`<button class="it" id="sbmore"><span class="ms">more_horiz</span><span class="lbl">More</span></button>
+items.map(([id,ic,l,h])=>h
+  ? `<a class="it" data-id="${id}" href="${h}"><span class="ms">${ic}</span><span class="lbl">${l}</span></a>`
+  : `<button type="button" class="it" data-id="${id}" data-drawer="${id}"><span class="ms">${ic}</span><span class="lbl">${l}</span>${id==="messages"?'<span class="msg-dot hidden" id="sb-msg-dot"></span>':""}<span class="ms sb-chev">chevron_right</span></button>`
+).join("")+
+`<button type="button" class="it" id="sb-mob-menu-btn" aria-label="Menu"><span class="ms">menu</span><span class="lbl">Menu</span></button>`+
+`<button type="button" class="it" id="sbmore"><span class="ms">more_horiz</span><span class="lbl">More</span></button>
 <div class="menu" id="sbmenu">
   <a class="it" href="/webify"><span class="ms">music_note</span>Webify</a>
-  <a class="it" href="/profile"><span class="ms">palette</span>Theme &amp; settings</a>
-  <a class="it" href="/developer"><span class="ms">code</span>Developer Studio</a>
-  <a class="it hidden" id="sbadmin" href="/admin"><span class="ms">admin_panel_settings</span>Admin panel</a>
-  <a class="it" href="/privacy"><span class="ms">privacy_tip</span>Privacy Policy</a>
-  <a class="it" href="/terms"><span class="ms">description</span>Terms of Service</a>
-  <button class="it" id="sbout"><span class="ms">logout</span>Sign out</button>
+  <button type="button" class="it" id="sb-streaks-btn"><span class="ms fill" style="color:#fbbf24">local_fire_department</span>Streaks &amp; Quests</button>
+  <button type="button" class="it sub-toggle" id="sb-studio-toggle"><span class="ms">code</span>Studio &amp; Admin<span class="ms sb-chev">expand_more</span></button>
+  <div class="sub-grp" id="sb-studio-grp">
+    <a class="it" href="/developer"><span class="ms">terminal</span>Developer Studio</a>
+    <a class="it hidden" id="sbadmin" href="/admin"><span class="ms">admin_panel_settings</span>Admin panel</a>
+  </div>
+  <button type="button" class="it sub-toggle" id="sb-legal-toggle"><span class="ms">gavel</span>Privacy &amp; Terms<span class="ms sb-chev">expand_more</span></button>
+  <div class="sub-grp" id="sb-legal-grp">
+    <a class="it" href="/privacy"><span class="ms">privacy_tip</span>Privacy Policy</a>
+    <a class="it" href="/terms"><span class="ms">description</span>Terms of Service</a>
+  </div>
+  <button type="button" class="it" id="sbout"><span class="ms">logout</span>Sign out</button>
 </div>`;
 document.body.appendChild(nav);document.body.classList.add("has-sb");
+
+/* Unified Slide-Out Side Menu */
+const sideDrawer=document.createElement("aside");
+sideDrawer.id="sb-side-drawer";
+sideDrawer.setAttribute("aria-label","Sidebar menu");
+sideDrawer.innerHTML=`
+  <div class="sbd-head">
+    <h3 id="sbdTitle">Menu</h3>
+    <button type="button" class="sbd-close" id="sbdClose" aria-label="Close"><span class="ms">close</span></button>
+  </div>
+  <div class="sbd-body" id="sbdBody"></div>
+`;
+document.body.appendChild(sideDrawer);
 
 const mobTop=document.createElement("a");
 mobTop.id="wt-mob-topbar";
@@ -106,25 +180,26 @@ mobDrawer.innerHTML=`
   <div class="sb-mob-sres hidden" id="sb-mob-sres"></div>
   <div class="sb-mob-sec">Feeds</div>
   <a class="mob-it" href="/scroll#fyp"><span class="ms">auto_awesome</span>For You</a>
-  <a class="mob-it" href="/scroll"><span class="ms">explore</span>Explore</a>
   <a class="mob-it" href="/scroll#following"><span class="ms">person_check</span>Following</a>
   <a class="mob-it" href="/scroll#friends"><span class="ms">group</span>Friends</a>
-  <div class="sb-mob-sec">Apps</div>
-  <a class="mob-it" href="/games"><span class="ms">sports_esports</span>Games</a>
-  <a class="mob-it" href="/live"><span class="ms" style="color:#f43f5e">sensors</span>Live Streams</a>
-  <a class="mob-it" href="/activity"><span class="ms">notifications</span>Activity</a>
+  <div class="sb-mob-sec">Create</div>
+  <a class="mob-it" href="/upload#videos"><span class="ms">videocam</span>Upload Videos</a>
+  <a class="mob-it" href="/upload#images"><span class="ms">photo_library</span>Upload Images</a>
+  <a class="mob-it" href="/live"><span class="ms" style="color:#f43f5e">sensors</span>Go Live</a>
+  <a class="mob-it" href="/upload#import"><span class="ms">download</span>Import (TikTok &amp; Stickers)</a>
+  <div class="sb-mob-sec">Social &amp; Apps</div>
   <a class="mob-it" href="/messages"><span class="ms">chat_bubble</span>Messages</a>
   <a class="mob-it" href="/servers"><span class="ms">hub</span>Servers</a>
   <button type="button" class="mob-it" id="mob-chat-room"><span class="ms">public</span>Chat Room</button>
-  <button type="button" class="mob-it" id="mob-quests"><span class="ms" style="color:#fbbf24">local_fire_department</span>Streaks &amp; Quests</button>
-  <a class="mob-it" href="/shop"><span class="ms">storefront</span>Tok Shop</a>
+  <a class="mob-it" href="/games"><span class="ms">sports_esports</span>Games</a>
+  <a class="mob-it" href="/shop"><span class="ms">storefront</span>Shop</a>
   <a class="mob-it" href="/sounds"><span class="ms">music_note</span>Sounds</a>
   <a class="mob-it" href="/webify"><span class="ms">library_music</span>Webify</a>
+  <button type="button" class="mob-it" id="mob-quests"><span class="ms" style="color:#fbbf24">local_fire_department</span>Streaks &amp; Quests</button>
+  <div class="sb-mob-sec">Account &amp; More</div>
+  <a class="mob-it" href="/profile"><span class="ms">account_circle</span>Profile</a>
+  <a class="mob-it" href="/activity"><span class="ms">notifications</span>Activity</a>
   <a class="mob-it" href="/developer"><span class="ms">code</span>Developer Studio</a>
-  <div class="sb-mob-sec">Account</div>
-  <a class="mob-it" href="/profile"><span class="ms">account_circle</span>Profile &amp; Upload</a>
-  <a class="mob-it" href="/upload"><span class="ms">add_box</span>Upload Videos</a>
-  <a class="mob-it" href="/profile"><span class="ms">palette</span>Theme &amp; settings</a>
   <a class="mob-it hidden" id="sbadmin-mob" href="/admin"><span class="ms">admin_panel_settings</span>Admin panel</a>
   <a class="mob-it" href="/privacy"><span class="ms">privacy_tip</span>Privacy Policy</a>
   <a class="mob-it" href="/terms"><span class="ms">description</span>Terms of Service</a>
@@ -137,7 +212,7 @@ function openMobDrawer(){
   if(document.getElementById("sbadmin-mob")?.classList.contains("hidden")) checkStaffAndUnread();
   mobBackdrop.classList.add("open");mobDrawer.classList.add("open");
 }
-nav.querySelector("#sb-mob-menu-btn").onclick=e=>{e.stopPropagation();if(mobDrawer.classList.contains("open"))closeMobDrawer();else openMobDrawer();};
+nav.querySelector("#sb-mob-menu-btn").onclick=e=>{e.stopPropagation();closeSideDrawer();if(mobDrawer.classList.contains("open"))closeMobDrawer();else openMobDrawer();};
 mobBackdrop.onclick=closeMobDrawer;
 mobDrawer.querySelector("#sb-mob-close").onclick=closeMobDrawer;
 mobDrawer.querySelector("#mob-chat-room").onclick=()=>{closeMobDrawer();if(typeof window.wtOpenGlobalChat==="function")window.wtOpenGlobalChat();else location.href="/messages";};
@@ -145,20 +220,62 @@ mobDrawer.querySelector("#mob-quests").onclick=()=>{closeMobDrawer();if(typeof w
 mobDrawer.querySelector("#sbout-mob").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/";};
 mobDrawer.addEventListener("click",e=>{if(e.target.closest("a[href]"))closeMobDrawer();});
 
-function mark(){const h=location.hash;let id=(page==="home"||page==="scroll")?(h==="#fyp"?"fyp":h==="#following"?"following":h==="#friends"?"friends":"explore"):page;
- nav.querySelectorAll(".it[data-id]").forEach(e=>e.classList.toggle("act",e.dataset.id===id))}
+/* More menu toggles */
+nav.querySelector("#sb-streaks-btn").onclick=()=>{
+  nav.querySelector("#sbmenu").classList.remove("open");
+  if(typeof window.wtOpenQuests==="function") window.wtOpenQuests();
+  else location.href="/scroll#fyp";
+};
+nav.querySelector("#sb-studio-toggle").onclick=e=>{
+  e.stopPropagation();
+  if(nav.querySelector("#sbadmin")?.classList.contains("hidden")) checkStaffAndUnread();
+  const btn=nav.querySelector("#sb-studio-toggle");
+  const grp=nav.querySelector("#sb-studio-grp");
+  btn.classList.toggle("open");
+  grp.classList.toggle("open");
+};
+nav.querySelector("#sb-legal-toggle").onclick=e=>{
+  e.stopPropagation();
+  const btn=nav.querySelector("#sb-legal-toggle");
+  const grp=nav.querySelector("#sb-legal-grp");
+  btn.classList.toggle("open");
+  grp.classList.toggle("open");
+};
+
+function mark(){
+  const h=location.hash;
+  let id=page;
+  if(page==="home"||page==="scroll"){
+    id=(h==="#following"||h==="#friends")?"following":"fyp";
+  }else if(page==="upload"||page==="live"){
+    id="upload";
+  }else if(page==="messages"||page==="servers"){
+    id="messages";
+  }else if(page==="profile"||page==="activity"){
+    id="profile";
+  }
+  nav.querySelectorAll(".it[data-id]").forEach(e=>e.classList.toggle("act",e.dataset.id===id));
+}
 mark();addEventListener("hashchange",mark);
 
-nav.addEventListener("click",e=>{
-  const a=e.target.closest("a[href]");
-  if(!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const url=new URL(a.href,location.href);
-  if(url.origin!==location.origin) return;
-  if(url.pathname===location.pathname) return;
-  e.preventDefault();
-  document.body.classList.add("wt-leaving");
-  setTimeout(()=>{location.href=a.href;},160);
-});
+function wireSmoothLinks(root){
+  root.addEventListener("click",e=>{
+    const a=e.target.closest("a[href]");
+    if(!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const url=new URL(a.href,location.href);
+    if(url.origin!==location.origin) return;
+    if(url.pathname===location.pathname){
+      closeSideDrawer();
+      return;
+    }
+    e.preventDefault();
+    closeSideDrawer();
+    document.body.classList.add("wt-leaving");
+    setTimeout(()=>{location.href=a.href;},160);
+  });
+}
+wireSmoothLinks(nav);
+wireSmoothLinks(sideDrawer);
 
 /* Live user search + video search */
 const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -211,6 +328,216 @@ window.wtSetUnreadDot=function(on){
   const d=document.getElementById("sb-msg-dot");
   if(d) d.classList.toggle("hidden",!on);
 };
+
+/* Unified Side Drawer Controller */
+let drawerMode="";
+const isScrollFeed=(page==="scroll"||(page==="home"&&!!document.getElementById("feed")));
+function closeSideDrawer(){
+  drawerMode="";
+  sideDrawer.classList.remove("open");
+}
+sideDrawer.querySelector("#sbdClose").onclick=closeSideDrawer;
+
+async function loadScrollMessagesInto(container){
+  const client=getSb();
+  if(!client) return;
+  const {data:sd}=await client.auth.getSession().catch(()=>({data:null}));
+  const me=sd?.session?.user;
+  if(!me) return;
+  const sec=document.createElement("div");
+  sec.className="sbd-sec";
+  sec.textContent="Recent Messages";
+  const listWrap=document.createElement("div");
+  listWrap.style.cssText="display:flex;flex-direction:column;gap:6px";
+  listWrap.innerHTML='<div style="padding:12px;text-align:center;color:var(--muted);font-size:13px">Loading…</div>';
+  container.appendChild(sec);
+  container.appendChild(listWrap);
+  try{
+    const [a,b,mRes]=await Promise.all([
+      client.from("follows").select("following_id").eq("follower_id",me.id),
+      client.from("follows").select("follower_id").eq("following_id",me.id),
+      client.from("messages").select("sender_id,recipient_id,body,created_at").order("created_at",{ascending:false}).limit(50)
+    ]);
+    const mine=new Set((a.data||[]).map(r=>r.following_id));
+    const friendIds=(b.data||[]).map(r=>r.follower_id).filter(id=>mine.has(id));
+    const lastMsg={};
+    (mRes.data||[]).forEach(m=>{
+      const peer=m.sender_id===me.id?m.recipient_id:m.sender_id;
+      if(peer&&!lastMsg[peer]) lastMsg[peer]=m;
+    });
+    const allIds=[...new Set([...Object.keys(lastMsg),...friendIds])].filter(id=>id&&id!==me.id);
+    if(!allIds.length){
+      listWrap.innerHTML='<div style="padding:10px;text-align:center;color:var(--muted);font-size:12.5px">No recent messages yet.</div>';
+      return;
+    }
+    const {data:profs}=await client.from("profiles").select("id,username,display_name,avatar_url").in("id",allIds);
+    const pMap=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
+    allIds.sort((x,y)=>(Date.parse(lastMsg[y]?.created_at||0)||0)-(Date.parse(lastMsg[x]?.created_at||0)||0));
+    listWrap.innerHTML="";
+    allIds.slice(0,20).forEach(pid=>{
+      const p=pMap[pid]; if(!p) return;
+      const lm=lastMsg[pid];
+      let prevTxt=lm?lm.body:"@"+p.username;
+      if(/^\[server_invite:/.test(prevTxt)) prevTxt="Sent a Server Invite";
+      else if(/^\[game_invite:/.test(prevTxt)) prevTxt="Sent a Game Invite";
+      else if(/^\[video_share:/.test(prevTxt)) prevTxt="Shared a video";
+      else if(/^\[sticker/.test(prevTxt)) prevTxt="Sent a sticker";
+      if(lm&&lm.sender_id===me.id) prevTxt="You: "+prevTxt;
+      const init=esc((p.display_name||p.username||"U")[0].toUpperCase());
+      const av=p.avatar_url?`style="background-image:url(${esc(p.avatar_url)})"`:"";
+      const row=document.createElement("a");
+      row.className="sbd-row";
+      row.href="/messages#"+encodeURIComponent(pid);
+      row.innerHTML=`<div class="sbd-av" ${av}>${p.avatar_url?"":init}</div><div class="sbd-meta"><b>${esc(p.display_name||p.username)}</b><small>${esc(prevTxt)}</small></div>`;
+      listWrap.appendChild(row);
+    });
+  }catch{
+    listWrap.innerHTML='<div style="padding:10px;color:var(--bad,#ef4444);font-size:12.5px">Could not load messages.</div>';
+  }
+}
+
+async function loadScrollActivityInto(container){
+  const client=getSb();
+  if(!client) return;
+  const {data:sd}=await client.auth.getSession().catch(()=>({data:null}));
+  const me=sd?.session?.user;
+  if(!me) return;
+  const sec=document.createElement("div");
+  sec.className="sbd-sec";
+  sec.textContent="Recent Activity";
+  const listWrap=document.createElement("div");
+  listWrap.style.cssText="display:flex;flex-direction:column;gap:6px";
+  listWrap.innerHTML='<div style="padding:12px;text-align:center;color:var(--muted);font-size:13px">Loading…</div>';
+  container.appendChild(sec);
+  container.appendChild(listWrap);
+  try{
+    const [myVidsRes,followersRes]=await Promise.all([
+      client.from("videos").select("id,title").eq("user_id",me.id),
+      client.from("follows").select("follower_id,created_at").eq("following_id",me.id).order("created_at",{ascending:false}).limit(15)
+    ]);
+    const myVids=myVidsRes.data||[];
+    const vidMap=Object.fromEntries(myVids.map(v=>[v.id,v.title]));
+    const vidIds=myVids.map(v=>v.id);
+    const [likesRes,cmtsRes]=await Promise.all([
+      vidIds.length?client.from("likes").select("video_id,user_id,created_at").in("video_id",vidIds).neq("user_id",me.id).order("created_at",{ascending:false}).limit(15):{data:[]},
+      vidIds.length?client.from("comments").select("video_id,user_id,text,created_at").in("video_id",vidIds).neq("user_id",me.id).order("created_at",{ascending:false}).limit(15):{data:[]}
+    ]);
+    const evs=[];
+    (followersRes.data||[]).forEach(f=>evs.push({type:"follow",uid:f.follower_id,at:f.created_at}));
+    (likesRes.data||[]).forEach(l=>evs.push({type:"like",uid:l.user_id,vid:l.video_id,at:l.created_at}));
+    (cmtsRes.data||[]).forEach(c=>evs.push({type:"comment",uid:c.user_id,vid:c.video_id,text:c.text,at:c.created_at}));
+    evs.sort((x,y)=>new Date(y.at)-new Date(x.at));
+    if(!evs.length){
+      listWrap.innerHTML='<div style="padding:10px;text-align:center;color:var(--muted);font-size:12.5px">No recent activity yet.</div>';
+      return;
+    }
+    const uids=[...new Set(evs.map(e=>e.uid))];
+    const {data:profs}=await client.from("profiles").select("id,username,display_name,avatar_url").in("id",uids);
+    const pMap=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
+    listWrap.innerHTML="";
+    evs.slice(0,20).forEach(ev=>{
+      const p=pMap[ev.uid]||{username:"user",display_name:"User"};
+      const init=esc((p.display_name||p.username||"U")[0].toUpperCase());
+      const av=p.avatar_url?`style="background-image:url(${esc(p.avatar_url)})"`:"";
+      const desc=ev.type==="follow"?"started following you"
+        :ev.type==="like"?`liked "${vidMap[ev.vid]||"your video"}"`
+        :`commented: ${/^\[sticker/.test(ev.text||"")?"Sent a sticker":(ev.text||"")}`;
+      const row=document.createElement("a");
+      row.className="sbd-row";
+      row.href=ev.vid?"/scroll#v="+encodeURIComponent(ev.vid):"/profile?u="+encodeURIComponent(p.username);
+      row.innerHTML=`<div class="sbd-av" ${av}>${p.avatar_url?"":init}</div><div class="sbd-meta"><b>@${esc(p.username)}</b><small>${esc(desc)}</small></div>`;
+      listWrap.appendChild(row);
+    });
+  }catch{
+    listWrap.innerHTML='<div style="padding:10px;color:var(--bad,#ef4444);font-size:12.5px">Could not load activity.</div>';
+  }
+}
+
+function openSideDrawer(kind){
+  if(drawerMode===kind&&sideDrawer.classList.contains("open")){closeSideDrawer();return;}
+  nav.querySelector("#sbmenu").classList.remove("open");
+  drawerMode=kind;
+  sideDrawer.classList.add("open");
+  const titleEl=sideDrawer.querySelector("#sbdTitle");
+  const bodyEl=sideDrawer.querySelector("#sbdBody");
+  bodyEl.innerHTML="";
+
+  if(kind==="upload"){
+    titleEl.innerHTML='<span class="ms fill" style="color:var(--primary)">add_box</span>Create &amp; Upload';
+    bodyEl.innerHTML=`
+      <a class="sbd-action" href="/upload#videos">
+        <span class="sbd-ico"><span class="ms fill">videocam</span></span>
+        <span class="sbd-txt"><b>Videos</b><small>Upload MP4, WebM, or MOV videos</small></span>
+      </a>
+      <a class="sbd-action" href="/upload#images">
+        <span class="sbd-ico"><span class="ms fill">photo_library</span></span>
+        <span class="sbd-txt"><b>Images</b><small>Upload photos or slideshows with sound</small></span>
+      </a>
+      <a class="sbd-action" href="/live">
+        <span class="sbd-ico live"><span class="ms fill">sensors</span></span>
+        <span class="sbd-txt"><b>Live</b><small>Start or watch screen-share live streams</small></span>
+      </a>
+      <a class="sbd-action" href="/upload#import">
+        <span class="sbd-ico"><span class="ms fill">download</span></span>
+        <span class="sbd-txt"><b>Import</b><small>Import TikTok posts, YouTube, or comment stickers</small></span>
+      </a>`;
+  }else if(kind==="following"){
+    titleEl.innerHTML='<span class="ms fill" style="color:var(--primary)">group</span>Following &amp; Friends';
+    bodyEl.innerHTML=`
+      <a class="sbd-action" href="/scroll#following">
+        <span class="sbd-ico"><span class="ms fill">person_check</span></span>
+        <span class="sbd-txt"><b>Following</b><small>Videos from creators you follow</small></span>
+      </a>
+      <a class="sbd-action" href="/scroll#friends">
+        <span class="sbd-ico"><span class="ms fill">group</span></span>
+        <span class="sbd-txt"><b>Friends</b><small>Videos from mutual friends</small></span>
+      </a>`;
+  }else if(kind==="messages"){
+    titleEl.innerHTML='<span class="ms fill" style="color:var(--primary)">chat_bubble</span>Messaging';
+    bodyEl.innerHTML=`
+      <a class="sbd-action" href="/messages">
+        <span class="sbd-ico"><span class="ms fill">chat_bubble</span></span>
+        <span class="sbd-txt"><b>Messages</b><small>Direct messages &amp; group chats</small></span>
+      </a>
+      <a class="sbd-action" href="/servers">
+        <span class="sbd-ico"><span class="ms fill">hub</span></span>
+        <span class="sbd-txt"><b>Servers</b><small>Channels, voice lounges &amp; custom emojis</small></span>
+      </a>
+      <button type="button" class="sbd-action" id="sbd-chat-room">
+        <span class="sbd-ico"><span class="ms fill">public</span></span>
+        <span class="sbd-txt"><b>Chat Room</b><small>Global chat room for everyone</small></span>
+      </button>`;
+    bodyEl.querySelector("#sbd-chat-room").onclick=()=>{
+      closeSideDrawer();
+      if(typeof window.wtOpenGlobalChat==="function") window.wtOpenGlobalChat();
+      else location.href="/messages";
+    };
+    if(isScrollFeed&&window.innerWidth>800) loadScrollMessagesInto(bodyEl);
+  }else if(kind==="profile"){
+    titleEl.innerHTML='<span class="ms fill" style="color:var(--primary)">account_circle</span>Profile &amp; Activity';
+    bodyEl.innerHTML=`
+      <a class="sbd-action" href="/profile">
+        <span class="sbd-ico"><span class="ms fill">account_circle</span></span>
+        <span class="sbd-txt"><b>Profile</b><small>Your posts, bio, themes &amp; settings</small></span>
+      </a>
+      <a class="sbd-action" href="/activity">
+        <span class="sbd-ico"><span class="ms fill">notifications</span></span>
+        <span class="sbd-txt"><b>Activity</b><small>Likes, comments &amp; new followers</small></span>
+      </a>`;
+    if(isScrollFeed&&window.innerWidth>800) loadScrollActivityInto(bodyEl);
+  }
+}
+
+window.wtOpenUploadMenu=()=>openSideDrawer("upload");
+window.wtOpenSideDrawer=openSideDrawer;
+
+nav.querySelectorAll("button[data-drawer]").forEach(btn=>{
+  btn.onclick=e=>{
+    e.stopPropagation();
+    openSideDrawer(btn.dataset.drawer);
+  };
+});
+
 const sInput=nav.querySelector("#sbq input"), sRes=nav.querySelector("#sbq-res");
 sInput.addEventListener("input",()=>{
   clearTimeout(_sTimer);
@@ -251,6 +578,7 @@ sInput.addEventListener("input",()=>{
 document.addEventListener("click",e=>{
   if(!nav.querySelector(".srch-wrap").contains(e.target)) sRes.classList.add("hidden");
   if(!nav.querySelector("#sbmenu").contains(e.target)&&e.target!==nav.querySelector("#sbmore")&&!nav.querySelector("#sbmore").contains(e.target)) nav.querySelector("#sbmenu").classList.remove("open");
+  if(sideDrawer.classList.contains("open")&&!sideDrawer.contains(e.target)&&!nav.contains(e.target)) closeSideDrawer();
 });
 nav.querySelector("#sbq").onsubmit=e=>{e.preventDefault();const q=sInput.value.trim();sRes.classList.add("hidden");if(q)location.href="/scroll#search="+encodeURIComponent(q)};
 
@@ -294,173 +622,77 @@ mobIn.addEventListener("input",()=>{
 });
 mobDrawer.querySelector("#sb-mob-q").onsubmit=e=>{e.preventDefault();const q=mobIn.value.trim();if(q){closeMobDrawer();location.href="/scroll#search="+encodeURIComponent(q);}};
 
-nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();if(nav.querySelector("#sbadmin")?.classList.contains("hidden"))checkStaffAndUnread();nav.querySelector("#sbmenu").classList.toggle("open");};
-
-/* Mini side-drawer next to sidebar for Messages & Activity while scrolling */
-if (page === "scroll" || (page === "home" && document.getElementById("feed"))) {
-  const miniCss = `
-    #sb-mini-drawer{
-      position:fixed;top:0;bottom:0;left:var(--sbw,248px);width:336px;max-width:calc(100vw - var(--sbw,248px));
-      z-index:29;background:var(--md-sys-color-surface-container-low,var(--bg));
-      border-right:1px solid var(--md-sys-color-outline-variant,var(--surface));
-      border-radius:0 28px 28px 0;box-shadow:12px 0 36px rgba(0,0,0,.22);
-      display:flex;flex-direction:column;transform:translateX(-110%);opacity:0;pointer-events:none;
-      transition:transform .24s cubic-bezier(.2,.9,.3,1.08),opacity .18s ease;
-    }
-    #sb-mini-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
-    .sbm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 16px 12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
-    .sbm-head h3{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}
-    .sbm-list{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
-    .sbm-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px;background:var(--md-sys-color-surface-container,var(--surface));text-decoration:none;color:var(--text);transition:background .15s,transform .15s}
-    .sbm-row:hover{background:var(--md-sys-color-surface-container-high,var(--card));transform:translateX(2px)}
-    .sbm-av{width:40px;height:40px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:700;font-size:15px;background-size:cover;background-position:center;flex-shrink:0}
-    .sbm-meta{min-width:0;flex:1}
-    .sbm-meta b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .sbm-meta small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .sbm-foot{padding:10px 14px 14px;border-top:1px solid var(--md-sys-color-outline-variant,var(--surface));display:flex;justify-content:center}
-    @media(max-width:800px){#sb-mini-drawer{display:none!important}}
-  `;
-  document.head.insertAdjacentHTML("beforeend", "<style>" + miniCss + "</style>");
-  const mini = document.createElement("aside");
-  mini.id = "sb-mini-drawer";
-  mini.innerHTML = `<div class="sbm-head"><h3 id="sbmTitle">Messages</h3><button type="button" class="it" id="sbmClose" style="width:36px;height:36px;min-height:36px;padding:0;justify-content:center" aria-label="Close"><span class="ms">close</span></button></div><div class="sbm-list" id="sbmList"></div><div class="sbm-foot"><a class="it act" id="sbmFullLink" href="/messages" style="justify-content:center;min-height:40px;padding:8px 16px">Open full page</a></div>`;
-  document.body.appendChild(mini);
-
-  let miniMode = "";
-  const closeMini = () => { miniMode = ""; mini.classList.remove("open"); };
-  mini.querySelector("#sbmClose").onclick = closeMini;
-
-  async function openMiniDrawer(kind) {
-    if (miniMode === kind && mini.classList.contains("open")) { closeMini(); return; }
-    miniMode = kind;
-    mini.classList.add("open");
-    const titleEl = mini.querySelector("#sbmTitle");
-    const listEl = mini.querySelector("#sbmList");
-    const fullLink = mini.querySelector("#sbmFullLink");
-    titleEl.innerHTML = kind === "messages"
-      ? '<span class="ms" style="color:var(--primary)">chat_bubble</span>Messages'
-      : '<span class="ms" style="color:var(--primary)">notifications</span>Activity';
-    fullLink.href = kind === "messages" ? "/messages" : "/activity";
-    fullLink.textContent = kind === "messages" ? "Open full Messages" : "Open full Activity";
-    listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Loading…</div>';
-
-    const client = getSb();
-    if (!client) { listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Sign in to view.</div>'; return; }
-    const { data: sd } = await client.auth.getSession().catch(() => ({ data: null }));
-    const me = sd?.session?.user;
-    if (!me) {
-      listEl.innerHTML = '<div style="padding:18px;text-align:center;font-size:13px"><p style="color:var(--muted);margin-bottom:10px">Sign in to see your ' + kind + '.</p><a class="it act" href="/login" style="justify-content:center">Sign in</a></div>';
-      return;
-    }
-
-    if (kind === "messages") {
-      try {
-        const [a, b, mRes] = await Promise.all([
-          client.from("follows").select("following_id").eq("follower_id", me.id),
-          client.from("follows").select("follower_id").eq("following_id", me.id),
-          client.from("messages").select("sender_id,recipient_id,body,created_at").order("created_at", { ascending: false }).limit(60)
-        ]);
-        const mine = new Set((a.data || []).map(r => r.following_id));
-        const friendIds = (b.data || []).map(r => r.follower_id).filter(id => mine.has(id));
-        const lastMsg = {};
-        (mRes.data || []).forEach(m => {
-          const peer = m.sender_id === me.id ? m.recipient_id : m.sender_id;
-          if (peer && !lastMsg[peer]) lastMsg[peer] = m;
-        });
-        const allIds = [...new Set([...Object.keys(lastMsg), ...friendIds])].filter(id => id && id !== me.id);
-        if (!allIds.length) {
-          listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">No messages yet. Follow friends mutually to start chatting!</div>';
-          return;
-        }
-        const { data: profs } = await client.from("profiles").select("id,username,display_name,avatar_url").in("id", allIds);
-        const pMap = Object.fromEntries((profs || []).map(p => [p.id, p]));
-        allIds.sort((x, y) => (Date.parse(lastMsg[y]?.created_at || 0) || 0) - (Date.parse(lastMsg[x]?.created_at || 0) || 0));
-        listEl.innerHTML = "";
-        allIds.forEach(pid => {
-          const p = pMap[pid]; if (!p) return;
-          const lm = lastMsg[pid];
-          let prevTxt = lm ? lm.body : "@" + p.username;
-          if (/^\[server_invite:/.test(prevTxt)) prevTxt = "Sent a Server Invite";
-          else if (/^\[game_invite:/.test(prevTxt)) prevTxt = "Sent a Game Invite";
-          else if (/^\[video_share:/.test(prevTxt)) prevTxt = "Shared a video";
-          else if (/^\[sticker/.test(prevTxt)) prevTxt = "Sent a sticker";
-          if (lm && lm.sender_id === me.id) prevTxt = "You: " + prevTxt;
-          const init = esc((p.display_name || p.username || "U")[0].toUpperCase());
-          const av = p.avatar_url ? `style="background-image:url(${esc(p.avatar_url)})"` : "";
-          const row = document.createElement("a");
-          row.className = "sbm-row";
-          row.href = "/messages#" + encodeURIComponent(pid);
-          row.innerHTML = `<div class="sbm-av" ${av}>${p.avatar_url ? "" : init}</div><div class="sbm-meta"><b>${esc(p.display_name || p.username)}</b><small>${esc(prevTxt)}</small></div>`;
-          listEl.appendChild(row);
-        });
-      } catch {
-        listEl.innerHTML = '<div style="padding:18px;color:var(--bad,#ef4444);font-size:13px">Could not load messages.</div>';
-      }
-    } else {
-      try {
-        const [myVidsRes, followersRes] = await Promise.all([
-          client.from("videos").select("id,title").eq("user_id", me.id),
-          client.from("follows").select("follower_id,created_at").eq("following_id", me.id).order("created_at", { ascending: false }).limit(20)
-        ]);
-        const myVids = myVidsRes.data || [];
-        const vidMap = Object.fromEntries(myVids.map(v => [v.id, v.title]));
-        const vidIds = myVids.map(v => v.id);
-        const [likesRes, cmtsRes] = await Promise.all([
-          vidIds.length ? client.from("likes").select("video_id,user_id,created_at").in("video_id", vidIds).neq("user_id", me.id).order("created_at", { ascending: false }).limit(20) : { data: [] },
-          vidIds.length ? client.from("comments").select("video_id,user_id,text,created_at").in("video_id", vidIds).neq("user_id", me.id).order("created_at", { ascending: false }).limit(20) : { data: [] }
-        ]);
-        const evs = [];
-        (followersRes.data || []).forEach(f => evs.push({ type: "follow", uid: f.follower_id, at: f.created_at }));
-        (likesRes.data || []).forEach(l => evs.push({ type: "like", uid: l.user_id, vid: l.video_id, at: l.created_at }));
-        (cmtsRes.data || []).forEach(c => evs.push({ type: "comment", uid: c.user_id, vid: c.video_id, text: c.text, at: c.created_at }));
-        evs.sort((x, y) => new Date(y.at) - new Date(x.at));
-        if (!evs.length) {
-          listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">No recent activity yet.</div>';
-          return;
-        }
-        const uids = [...new Set(evs.map(e => e.uid))];
-        const { data: profs } = await client.from("profiles").select("id,username,display_name,avatar_url").in("id", uids);
-        const pMap = Object.fromEntries((profs || []).map(p => [p.id, p]));
-        listEl.innerHTML = "";
-        evs.slice(0, 30).forEach(ev => {
-          const p = pMap[ev.uid] || { username: "user", display_name: "User" };
-          const init = esc((p.display_name || p.username || "U")[0].toUpperCase());
-          const av = p.avatar_url ? `style="background-image:url(${esc(p.avatar_url)})"` : "";
-          const desc = ev.type === "follow" ? "started following you"
-            : ev.type === "like" ? `liked "${vidMap[ev.vid] || "your video"}"`
-            : `commented: ${/^\[sticker/.test(ev.text || "") ? "Sent a sticker" : (ev.text || "")}`;
-          const row = document.createElement("a");
-          row.className = "sbm-row";
-          row.href = ev.vid ? "/scroll#v=" + encodeURIComponent(ev.vid) : "/profile?u=" + encodeURIComponent(p.username);
-          if (ev.vid) row.onclick = () => closeMini();
-          row.innerHTML = `<div class="sbm-av" ${av}>${p.avatar_url ? "" : init}</div><div class="sbm-meta"><b>@${esc(p.username)}</b><small>${esc(desc)}</small></div>`;
-          listEl.appendChild(row);
-        });
-      } catch {
-        listEl.innerHTML = '<div style="padding:18px;color:var(--bad,#ef4444);font-size:13px">Could not load activity.</div>';
-      }
-    }
-  }
-
-  nav.addEventListener("click", e => {
-    if (window.innerWidth <= 800) return;
-    const msgLink = e.target.closest('a[data-id="messages"]');
-    if (msgLink && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      openMiniDrawer("messages");
-      return;
-    }
-    const actLink = e.target.closest('a[data-id="activity"]');
-    if (actLink && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      openMiniDrawer("activity");
-      return;
-    }
-  }, true);
-
-  document.addEventListener("click", e => {
-    if (mini.classList.contains("open") && !mini.contains(e.target) && !nav.contains(e.target)) closeMini();
-  });
-}
+nav.querySelector("#sbmore").onclick=e=>{e.stopPropagation();closeSideDrawer();if(nav.querySelector("#sbadmin")?.classList.contains("hidden"))checkStaffAndUnread();nav.querySelector("#sbmenu").classList.toggle("open");};
 nav.querySelector("#sbout").onclick=async()=>{try{await getSb().auth.signOut()}catch(e){}location.href="/"};
+
+/* /upload page mode switcher (#videos, #images, #import) */
+if (page === "upload") {
+  function initUploadModes() {
+    const body = document.querySelector("#uploadPageMount .up-body");
+    const titleEl = document.querySelector("#uploadPageMount .up-top h2");
+    const dropEl = document.querySelector("#uploadPageMount .up-drop");
+    const fileEl = document.getElementById("upFile");
+    const ttRow = document.querySelector("#uploadPageMount .up-tt-row");
+    const stkCard = document.querySelector("#uploadPageMount .up-tt-stk-card");
+    if (!body || !dropEl || !fileEl || document.getElementById("upModeBar")) return false;
+
+    const st = document.createElement("style");
+    st.id = "up-mode-bar-css";
+    st.textContent = `
+      .up-mode-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+      .up-mode-pill{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:9999px;border:1px solid var(--md-sys-color-outline-variant,var(--surface));background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;transition:background .15s,color .15s}
+      .up-mode-pill.act{background:var(--md-sys-color-secondary-container,var(--primary));color:var(--md-sys-color-on-secondary-container,var(--on-primary));border-color:transparent;font-weight:700}
+    `;
+    document.head.appendChild(st);
+
+    const bar = document.createElement("div");
+    bar.id = "upModeBar";
+    bar.className = "up-mode-bar";
+    bar.innerHTML = `
+      <a class="up-mode-pill" data-mode="videos" href="#videos"><span class="ms" style="font-size:18px">videocam</span>Videos</a>
+      <a class="up-mode-pill" data-mode="images" href="#images"><span class="ms" style="font-size:18px">photo_library</span>Images</a>
+      <a class="up-mode-pill" data-mode="import" href="#import"><span class="ms" style="font-size:18px">download</span>Import</a>
+      <a class="up-mode-pill" href="/live"><span class="ms" style="font-size:18px;color:#f43f5e">sensors</span>Live</a>
+    `;
+    body.insertBefore(bar, body.firstChild);
+
+    const applyMode = () => {
+      const h = (location.hash || "").toLowerCase();
+      const mode = h === "#images" ? "images" : h === "#import" ? "import" : "videos";
+      bar.querySelectorAll(".up-mode-pill[data-mode]").forEach(a => a.classList.toggle("act", a.dataset.mode === mode));
+      const dropB = dropEl.querySelector("b");
+      const dropSpan = dropEl.querySelector("span");
+      if (mode === "images") {
+        if (titleEl) titleEl.textContent = "Upload images";
+        fileEl.accept = "image/jpeg,image/png,image/webp,image/gif";
+        if (dropB) dropB.textContent = "Choose images to upload";
+        if (dropSpan) dropSpan.textContent = "JPG, PNG, WebP, or GIF · Select multiple photos for a slideshow · Add a sound";
+        dropEl.style.display = "";
+        if (ttRow) ttRow.style.display = "none";
+        if (stkCard) stkCard.style.display = "none";
+      } else if (mode === "import") {
+        if (titleEl) titleEl.textContent = "Import from TikTok & Stickers";
+        dropEl.style.display = "none";
+        if (ttRow) ttRow.style.display = "";
+        if (stkCard) stkCard.style.display = "";
+      } else {
+        if (titleEl) titleEl.textContent = "Upload videos";
+        fileEl.accept = "video/mp4,video/webm,video/quicktime";
+        if (dropB) dropB.textContent = "Choose videos to upload";
+        if (dropSpan) dropSpan.textContent = "MP4, WebM, or MOV · Pick multiple videos at once · Add sounds & captions";
+        dropEl.style.display = "";
+        if (ttRow) ttRow.style.display = "none";
+        if (stkCard) stkCard.style.display = "none";
+      }
+    };
+    applyMode();
+    addEventListener("hashchange", applyMode);
+    return true;
+  }
+  const mount = document.getElementById("uploadPageMount");
+  if (mount && !initUploadModes()) {
+    const mo = new MutationObserver(() => { if (initUploadModes()) mo.disconnect(); });
+    mo.observe(mount, { childList: true, subtree: true });
+  }
+}
 })();

@@ -23,7 +23,7 @@ function paintFollow(b) {
 }
 function filterMode(list) {
   const h = location.hash;
-  if (h === "#fyp") return fypOrder(list);
+  if (!h || h === "#fyp" || h === "#feed") return fypOrder(list);
   if (h === "#following") return list.filter(v => following.has(v.user_id));
   if (h === "#friends") { const f = new Set(friendIds()); return list.filter(v => f.has(v.user_id)); }
   if (h.startsWith("#search=")) {

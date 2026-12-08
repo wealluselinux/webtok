@@ -1,7 +1,7 @@
 /* Starts the feed page: animated hash transitions, up/down buttons, logo button, comment sync */
 const FEED_HASH = /^(?:#(?:feed|fyp|following|friends)|#(?:search|v)=.*)?$/;
-const TAB_ORDER = ["fyp", "explore", "following", "friends"];
-const tabOf = h => (h === "#fyp" ? "fyp" : h === "#following" ? "following" : h === "#friends" ? "friends" : "explore");
+const TAB_ORDER = ["fyp", "following", "friends"];
+const tabOf = h => (h === "#following" ? "following" : h === "#friends" ? "friends" : "fyp");
 let lastTab = tabOf(location.hash);
 
 async function switchFeedAnimated() {
@@ -35,7 +35,11 @@ addEventListener("hashchange", () => {
   switchFeedAnimated();
 });
 const _lf = loadFeed;
-loadFeed = async function () { if (location.hash === "#fyp") await loadViews(); await _lf(); document.querySelectorAll("[data-follow]").forEach(paintFollow); };
+loadFeed = async function () {
+  if (!location.hash || location.hash === "#fyp" || location.hash === "#feed") await loadViews();
+  await _lf();
+  document.querySelectorAll("[data-follow]").forEach(paintFollow);
+};
 initAuth().then(loadFeed);
 
 $("vprev").onclick = () => $("feed").scrollBy({ top: -$("feed").clientHeight, behavior: "smooth" });
