@@ -1,16 +1,19 @@
 /* Lightweight Google Drive v3 streaming storage for Web Tok (pure fetch + Node https, zero heavy SDKs) */
 const https = require("https");
 const http = require("http");
+const mountBandwidthOptimizer = require("./bandwidth");
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
 const VIDEO_MIME_RE = /^(?:video\/(mp4|webm|quicktime|x-m4v)|image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm|x-m4a))$/i;
 const MAX_UPLOAD_BYTES = 105 * 1024 * 1024; // 105 MB hard cap
+const VIDEO_CHUNK_BYTES = 2 * 1024 * 1024; // Clamp open-ended Range requests to 2 MB chunks to save Render bandwidth
 const OWNER_TTL_MS = 30 * 60 * 1000;
 
 let tokenCache = { token: "", exp: 0 };
 let inflightRefresh = null;
 const userFolderCache = new Map();
 const recentOwners = new Map();
+const etagCache = new Map(); // fileId -> etag
 
 function cfg() {
   return {
@@ -233,6 +236,7 @@ async function deleteFromGDrive(fileIds) {
   if (!list.length || !isGDriveConfigured()) return;
 
   for (const id of list) {
+    etagCache.delete(id);
     try {
       const r = await gdriveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -246,7 +250,6 @@ async function deleteFromGDrive(fileIds) {
     }
   }
 }
-
 
 async function deleteUserGDriveFolder(uid) {
   const parent = String(cfg().folderId || "").trim();
@@ -273,7 +276,18 @@ async function deleteUserGDriveFolder(uid) {
   userFolderCache.delete(cacheKey);
 }
 
+function clampOpenRange(rawRange) {
+  const m = /^bytes=(\d+)-$/.exec(rawRange);
+  if (!m) return rawRange;
+  const start = Number(m[1]);
+  if (!Number.isFinite(start) || start < 0) return rawRange;
+  return `bytes=${start}-${start + VIDEO_CHUNK_BYTES - 1}`;
+}
+
 function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
+  // Mount HTML minifier, ETag/304, and long-term static asset caching before HTML/static routes
+  mountBandwidthOptimizer(app);
+
   const uploadGuard = typeof limit === "function" ? limit(40, 600000) : (_req, _res, next) => next();
 
   app.put("/api/media/gdrive/upload", uploadGuard, async (req, res) => {
@@ -322,9 +336,20 @@ function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
     if (!GDRIVE_ID_RE.test(fileId)) return res.status(400).end("Invalid file ID");
     if (!isGDriveConfigured()) return res.status(503).end("Google Drive storage not configured");
 
-    const range = typeof req.headers.range === "string" && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(req.headers.range.trim())
+    const rawRange = typeof req.headers.range === "string" && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(req.headers.range.trim())
       ? req.headers.range.trim()
       : null;
+
+    // Instant 0-byte 304 Not Modified for cached immutable media
+    const inm = String(req.headers["if-none-match"] || "").trim();
+    const cachedEtag = etagCache.get(fileId);
+    if (!rawRange && inm && cachedEtag && (inm === cachedEtag || inm === "W/" + cachedEtag)) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("ETag", cachedEtag);
+      return res.status(304).end();
+    }
+
+    const range = rawRange ? clampOpenRange(rawRange) : null;
 
     const ac = new AbortController();
     const onClose = () => { if (!res.writableEnded) ac.abort(); };
@@ -356,15 +381,17 @@ function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
 
       res.status(up.status);
       res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       const ct = up.headers.get("content-type") || "video/mp4";
       res.setHeader("Content-Type", ct);
       const cl = up.headers.get("content-length");
       if (cl) res.setHeader("Content-Length", cl);
       const cr = up.headers.get("content-range");
       if (cr) res.setHeader("Content-Range", cr);
-      const etag = up.headers.get("etag");
-      if (etag) res.setHeader("ETag", etag);
+      const etag = up.headers.get("etag") || `"gd-${fileId}"`;
+      res.setHeader("ETag", etag);
+      if (etagCache.size >= 2000) etagCache.delete(etagCache.keys().next().value);
+      etagCache.set(fileId, etag);
 
       if (isHead || !up.body) return res.end();
 
@@ -396,5 +423,5 @@ module.exports = {
   registerGDriveUploadOwner,
   isRecentGDriveUploadOwner,
   mountGDriveRoutes,
-  _resetForTests: () => { tokenCache = { token: "", exp: 0 }; userFolderCache.clear(); recentOwners.clear(); }
+  _resetForTests: () => { tokenCache = { token: "", exp: 0 }; userFolderCache.clear(); recentOwners.clear(); etagCache.clear(); }
 };
