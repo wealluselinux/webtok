@@ -825,7 +825,7 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
     // Notify Owner and Co-Owners
     await ensureNotifAccount();
     const owners = await run("SELECT id FROM users WHERE role IN ('owner', 'co_owner') AND banned = 0 AND id != ?", [uid]);
-    const notifMsg = `New Verification Application from @${info.prof.username || "user"} (${info.stats.followers} followers, ${info.stats.videos} videos).\nAI Overview: ${aiVerdict}${aiScore ? ` (${aiScore}/10)` : ""} — ${aiReason}\nReview it in the Admin panel → Verification tab.`;
+    const notifMsg = `New Verification Application from @${info.prof.username || "user"} (${info.stats.followers} followers, ${info.stats.videos} videos).\nAI Overview: ${aiVerdict}${aiScore ? ` (${aiScore}/10)` : ""} — ${aiReason}\nReview it in the Admin panel → Applications tab.`;
     for (const o of owners) {
       await db.execute({
         sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
