@@ -18,7 +18,10 @@
 <div id="bar">
   <a class="chip" href="/scroll">← Feed</a>
   <button class="hidden" id="openUpload" style="display:none"></button>
-  <a class="chip p hidden" id="profCoinsChip" href="/shop"><span class="ms fill" style="font-size:18px">monetization_on</span><span id="profCoinsBal">0</span> Tok Coins</a>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <a class="chip p hidden" id="profCoinsChip" href="/shop"><span class="ms fill" style="font-size:18px">monetization_on</span><span id="profCoinsBal">0</span> Tok Coins</a>
+    <button type="button" class="chip p hidden" id="profVerifyBtn" style="border:0;cursor:pointer;font:inherit;font-weight:700"><span class="ms fill" style="font-size:18px;color:#38bdf8">verified</span><span id="profVerifyBtnLbl">Apply to become verified</span></button>
+  </div>
 </div>
 
 <main class="acct-wrap">
@@ -82,6 +85,31 @@
     <button class="btn icon" onclick="document.getElementById('followListDlg').close()">✕</button>
   </div>
   <div class="u-list" id="fl-list"></div>
+</dialog>
+
+<!-- Verification Application Modal -->
+<dialog id="verifyApplyDlg">
+  <div class="dlg-head">
+    <h2 style="display:flex;align-items:center;gap:8px"><span class="ms fill" style="color:#38bdf8">verified</span>Apply for Verification</h2>
+    <button type="button" class="btn icon" onclick="document.getElementById('verifyApplyDlg').close()">✕</button>
+  </div>
+  <p style="font-size:13px;color:var(--muted);margin-bottom:12px;line-height:1.45">
+    Meet all requirements below to send your application. Our AI will review your account first, then send it to the Owner &amp; Co-Owners for final approval.
+  </p>
+  <div id="verif-reqs" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px"></div>
+  <div id="verif-form-wrap">
+    <label class="fld">Why should you be verified? (required)
+      <textarea id="verif-reason" rows="3" maxlength="800" placeholder="Tell us about your videos, your community, and why you should be verified…"></textarea>
+    </label>
+    <label class="fld">Extra info / links (optional)
+      <textarea id="verif-extra" rows="2" maxlength="500" placeholder="Any other links, milestones, or notes…"></textarea>
+    </label>
+  </div>
+  <div class="hint" id="verif-hint"></div>
+  <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px">
+    <button type="button" class="btn sm" onclick="document.getElementById('verifyApplyDlg').close()">Close</button>
+    <button type="button" class="btn primary sm" id="verif-submit">Send Application</button>
+  </div>
 </dialog>
 
 <!-- Report User Modal -->

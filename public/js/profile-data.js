@@ -72,7 +72,7 @@ async function resolveTargetAndLoad() {
   targetId = row?.id || user.id;
   isMe = !!(user && targetId === user.id);
   const meta = isMe ? (user.user_metadata || {}) : {};
-  let badge = { role: "user", role_since: null };
+  let badge = { role: "user", role_since: null, verified: false, verified_at: null };
   try {
     const br = await fetch(`/api/profiles/${encodeURIComponent(targetId)}/badge`);
     badge = (await br.json()).data || badge;
@@ -85,7 +85,9 @@ async function resolveTargetAndLoad() {
     bio: row?.bio ?? meta.bio ?? "",
     avatar_url: row?.avatar_url || null,
     role: badge.role,
-    role_since: badge.role_since
+    role_since: badge.role_since,
+    verified: Boolean(row?.verified || badge.verified),
+    verified_at: row?.verified_at || badge.verified_at || null
   };
 
   let rowTheme = row?.theme;
@@ -121,6 +123,8 @@ async function resolveTargetAndLoad() {
 
   paintProfileHeader();
   await loadAccountData();
+  if (isMe) loadVerificationButton();
+  else $("profVerifyBtn")?.classList.add("hidden");
 }
 
 let isBlockedByMe = false;
@@ -270,22 +274,145 @@ function paintProfileHeader() {
   const pfp = $("p-pfp");
   if (profile.avatar_url) { pfp.style.backgroundImage = `url(${profile.avatar_url})`; pfp.textContent = ""; }
   else { pfp.style.backgroundImage = ""; pfp.textContent = (profile.display_name || profile.username || "U")[0].toUpperCase(); }
-  $("p-display").textContent = profile.display_name;
+
+  const dispEl = $("p-display");
+  dispEl.textContent = profile.display_name;
+  if (profile.verified) {
+    const chk = document.createElement("span");
+    chk.className = "ms fill wt-v-check";
+    chk.title = "Verified";
+    chk.style.cssText = "font-size:20px;color:#38bdf8;vertical-align:middle;margin-left:6px";
+    chk.textContent = "verified";
+    dispEl.appendChild(chk);
+  }
   $("p-user").textContent = "@" + profile.username;
-  $("p-bio").textContent = profile.bio || "No bio yet.";
+
+  const bioEl = $("p-bio");
+  const bioText = profile.bio || "No bio yet.";
+  if (profile.verified) {
+    bioEl.innerHTML = `<span style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#38bdf8;margin-right:8px"><span class="ms fill" style="font-size:15px">verified</span>Verified</span>${escapeHtml(bioText)}`;
+  } else {
+    bioEl.textContent = bioText;
+  }
 
   let rb = document.getElementById("p-role-badge");
   if (rb) rb.remove();
-  if (profile.role === "owner" || profile.role === "admin") {
+  if (["owner", "co_owner", "admin", "moderator"].includes(profile.role)) {
     rb = document.createElement("span");
     rb.id = "p-role-badge";
     rb.className = "role-badge";
-    const label = profile.role === "owner" ? "Owner" : "Admin";
+    const label = profile.role === "owner" ? "Owner" : profile.role === "co_owner" ? "Co-Owner" : profile.role === "admin" ? "Admin" : "Moderator";
     const ten = formatTenure(profile.role_since);
     rb.title = profile.role_since ? `${label} since ${new Date(profile.role_since).toLocaleDateString()}` : label;
     rb.innerHTML = `<span class="ms fill" style="font-size:15px">verified_user</span>${label}${ten ? " · " + ten : ""}`;
     $("p-display").parentNode.appendChild(rb);
   }
+}
+
+let verifStatusCache = null;
+async function loadVerificationButton() {
+  const btn = $("profVerifyBtn");
+  const lbl = $("profVerifyBtnLbl");
+  if (!btn || !lbl || !isMe || !user) return;
+  try {
+    const st = await authFetchJson("/api/verification/status");
+    verifStatusCache = st;
+    if (!st || st.verified) {
+      btn.classList.add("hidden");
+      return;
+    }
+    const isPending = st.latestApplication?.status === "pending";
+    const hasEnoughFollowers = (st.stats?.followers || 0) >= 10;
+    if (isPending) {
+      lbl.textContent = "Verification Pending";
+      btn.classList.remove("hidden");
+    } else if (hasEnoughFollowers) {
+      lbl.textContent = "Apply to become verified";
+      btn.classList.remove("hidden");
+    } else {
+      btn.classList.add("hidden");
+    }
+  } catch {
+    btn.classList.add("hidden");
+  }
+}
+
+function openVerificationDialog() {
+  const dlg = $("verifyApplyDlg");
+  if (!dlg || !verifStatusCache) return;
+  const st = verifStatusCache;
+  const reqBox = $("verif-reqs");
+  const formWrap = $("verif-form-wrap");
+  const submitBtn = $("verif-submit");
+  const hint = $("verif-hint");
+
+  reqBox.innerHTML = (st.requirements || []).map(r => {
+    const icon = r.met ? "check_circle" : "cancel";
+    const color = r.met ? "#4ade80" : "#f87171";
+    const countTxt = (typeof r.current === "number" && typeof r.required === "number")
+      ? ` <span style="opacity:.75">(${r.current}/${r.required})</span>` : "";
+    return `<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:14px;background:var(--md-sys-color-surface-container,var(--surface));font-size:13px">
+      <span class="ms fill" style="font-size:18px;color:${color};flex-shrink:0">${icon}</span>
+      <span>${escapeHtml(r.label)}${countTxt}</span>
+    </div>`;
+  }).join("");
+
+  const isPending = st.latestApplication?.status === "pending";
+  if (isPending) {
+    formWrap.classList.add("hidden");
+    submitBtn.classList.add("hidden");
+    hint.textContent = "Your verification application is currently pending review by the Owner & Co-Owners.";
+  } else {
+    formWrap.classList.remove("hidden");
+    submitBtn.classList.remove("hidden");
+    submitBtn.disabled = !st.eligible;
+    $("verif-reason").value = "";
+    $("verif-extra").value = "";
+    if (!st.eligible) {
+      hint.textContent = "Complete all requirements above before sending your application.";
+    } else if (st.latestApplication?.status === "declined") {
+      hint.textContent = `Previous application was declined${st.latestApplication.decision_note ? ": " + st.latestApplication.decision_note : ""}. You can apply again below.`;
+    } else {
+      hint.textContent = "";
+    }
+  }
+  dlg.showModal();
+}
+
+if ($("profVerifyBtn")) {
+  $("profVerifyBtn").onclick = () => openVerificationDialog();
+}
+
+if ($("verif-submit")) {
+  $("verif-submit").onclick = async () => {
+    const reason = $("verif-reason").value.trim();
+    const extra = $("verif-extra").value.trim();
+    const hint = $("verif-hint");
+    const btn = $("verif-submit");
+    if (reason.length < 10) {
+      hint.textContent = "Please write at least 10 characters explaining why you should be verified.";
+      return;
+    }
+    btn.disabled = true;
+    hint.textContent = "Running AI account overview and sending to Owner & Co-Owners…";
+    try {
+      const res = await authFetchJson("/api/verification/apply", {
+        method: "POST",
+        body: JSON.stringify({ reason, extra })
+      });
+      $("verifyApplyDlg").close();
+      await loadVerificationButton();
+      if (typeof wtAlert === "function") {
+        await wtAlert({
+          title: "Verification Application Sent!",
+          message: `Our AI completed an initial overview (${res.ai_verdict}${res.ai_score ? ` · ${res.ai_score}/10` : ""}) and sent your application to the Owner & Co-Owners for final review.`
+        });
+      }
+    } catch (e) {
+      hint.textContent = e.message;
+      btn.disabled = false;
+    }
+  };
 }
 
 async function loadAccountData() {
@@ -304,13 +431,15 @@ async function loadAccountData() {
     const myCmts = myCmtsRes.data || [];
 
     const allRelevantIds = [...new Set([...postedRows.map(v => v.id), ...likedIds, ...myCmts.map(c => c.video_id)])];
-    const [allLikesRes, allCmtsRes, likedVidsRes] = await Promise.all([
+    const [allLikesRes, allCmtsRes, likedVidsRes, viewsRes] = await Promise.all([
       allRelevantIds.length ? sb.from("likes").select("video_id").in("video_id", allRelevantIds) : { data: [] },
       allRelevantIds.length ? sb.from("comments").select("video_id").in("video_id", allRelevantIds) : { data: [] },
-      allRelevantIds.length ? sb.from("videos").select("id, title, video_url, media_type, photos, created_at").in("id", allRelevantIds) : { data: [] }
+      allRelevantIds.length ? sb.from("videos").select("id, title, video_url, media_type, photos, created_at").in("id", allRelevantIds) : { data: [] },
+      allRelevantIds.length ? fetch("/api/video-views?ids=" + encodeURIComponent(allRelevantIds.slice(0, 100).join(","))).then(r => r.json()).catch(() => ({ data: {} })) : Promise.resolve({ data: {} })
     ]);
 
     const lCounts = {}, cCounts = {};
+    const vCounts = viewsRes?.data || {};
     (allLikesRes.data || []).forEach(l => lCounts[l.video_id] = (lCounts[l.video_id] || 0) + 1);
     (allCmtsRes.data || []).forEach(c => cCounts[c.video_id] = (cCounts[c.video_id] || 0) + 1);
     const vidMap = Object.fromEntries((likedVidsRes.data || []).map(v => [v.id, v]));
@@ -318,12 +447,12 @@ async function loadAccountData() {
     const posted = postedRows.map(v => ({
       id: v.id, name: v.title, src: v.video_url, storage_path: v.storage_path,
       media_type: v.media_type || "video", photos: Array.isArray(v.photos) ? v.photos : [],
-      likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
+      viewsCount: vCounts[v.id] || 0, likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
     }));
     const liked = likedIds.map(id => vidMap[id]).filter(Boolean).map(v => ({
       id: v.id, name: v.title, src: v.video_url,
       media_type: v.media_type || "video", photos: Array.isArray(v.photos) ? v.photos : [],
-      likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
+      viewsCount: vCounts[v.id] || 0, likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
     }));
     const comments = myCmts.map(c => ({
       ...c, videoName: vidMap[c.video_id]?.title || "Video", createdAt: c.created_at
@@ -374,7 +503,7 @@ function renderAccountTab() {
       ? `<img src="${escapeHtml(v.src)}" alt="${escapeHtml(v.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"><span style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;display:inline-flex;align-items:center;gap:3px"><span class="ms" style="font-size:13px">photo_library</span>${v.photos && v.photos.length > 1 ? v.photos.length : ""}</span>`
       : `<video data-src="${v.src}" muted playsinline preload="none"></video>`;
     tile.innerHTML = `${delBtn}${mediaTag}
-      <div class="v-ov"><b>${escapeHtml(v.name)}</b><span><span class="ms fill" style="font-size:13px">favorite</span> ${v.likesCount} · <span class="ms" style="font-size:13px">chat_bubble</span> ${v.commentsCount}</span></div>`;
+      <div class="v-ov"><b>${escapeHtml(v.name)}</b><span><span class="ms" style="font-size:13px">visibility</span> ${v.viewsCount || 0} · <span class="ms fill" style="font-size:13px">favorite</span> ${v.likesCount} · <span class="ms" style="font-size:13px">chat_bubble</span> ${v.commentsCount}</span></div>`;
     const db = tile.querySelector(".vid-del");
     if (db) db.onclick = async e => {
       e.stopPropagation();

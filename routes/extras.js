@@ -472,17 +472,31 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
 
   require("./ai")({ app, db, run, wrap, uidFrom, HttpError, nowIso, removeFromR2 });
 
-  /* ---------- public profile role badge (no sensitive fields) ---------- */
+  /* ---------- public profile role & verified badge (no sensitive fields) ---------- */
   app.get("/api/profiles/:id/badge", wrap(async req => {
     const id = String(req.params.id || "");
     const viewerId = uidFrom(req);
     if (viewerId && (await run("SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", [id, viewerId])).length) {
-      return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
+      return { data: { role: "user", role_since: null, role_expires_at: null, verified: false, verified_at: null }, error: null };
     }
-    let u = (await run("SELECT role, role_since, role_expires_at, created_at FROM users WHERE id = ?", [id]))[0];
+    let [uRows, pRows] = await Promise.all([
+      run("SELECT role, role_since, role_expires_at, created_at FROM users WHERE id = ?", [id]),
+      run("SELECT verified, verified_at FROM profiles WHERE id = ?", [id])
+    ]);
+    let u = uRows[0];
+    const p = pRows[0];
     if (u) u = await expireUserRoleIfDue(id, u);
-    if (!u || !["owner", "co_owner", "admin", "moderator"].includes(u.role)) return { data: { role: "user", role_since: null, role_expires_at: null }, error: null };
-    return { data: { role: u.role, role_since: u.role_since || u.created_at || null, role_expires_at: u.role_expires_at || null }, error: null };
+    const isStaff = u && ["owner", "co_owner", "admin", "moderator"].includes(u.role);
+    return {
+      data: {
+        role: isStaff ? u.role : "user",
+        role_since: isStaff ? (u.role_since || u.created_at || null) : null,
+        role_expires_at: isStaff ? (u.role_expires_at || null) : null,
+        verified: Boolean(p?.verified),
+        verified_at: p?.verified_at || null
+      },
+      error: null
+    };
   }));
 
   /* ---------- account credentials & verification ---------- */

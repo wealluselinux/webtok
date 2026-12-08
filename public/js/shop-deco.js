@@ -254,7 +254,7 @@
               <select id="wtRoleSel" style="width:auto;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit">
                 <option value="moderator">Moderator</option>
                 <option value="admin">Admin</option>
-                ${role === "owner" ? '<option value="co_owner">Co-Owner (Max 1)</option>' : ''}
+                ${role === "owner" ? '<option value="co_owner">Co-Owner (Max 2)</option>' : ''}
                 <option value="user">Regular User (Demote)</option>
               </select>
               <select id="wtRoleDur" style="width:auto;margin:0;background:var(--surface);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit" title="How long the role lasts">

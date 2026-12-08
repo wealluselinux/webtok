@@ -77,10 +77,19 @@ function userCard(u) {
     acts.push(h("button", { class: "btn", text: "Reset password", onclick: () => resetPw(u) }));
   }
   if (canManageRoles) {
+    if (me === "owner") {
+      acts.push(h("button", { class: "btn", text: u.role === "co_owner" ? "Remove Co-Owner" : "Make Co-Owner", onclick: () => setRole(u, u.role === "co_owner" ? "user" : "co_owner") }));
+    }
     acts.push(
       h("button", { class: "btn", text: u.role === "admin" ? "Remove admin" : "Make admin", onclick: () => setRole(u, u.role === "admin" ? "user" : "admin") }),
       h("button", { class: "btn", text: u.role === "moderator" ? "Remove mod" : "Make mod", onclick: () => setRole(u, u.role === "moderator" ? "user" : "moderator") }),
-      h("button", { class: "btn", text: "Temp role", onclick: () => grantTempRole(u) })
+      h("button", { class: "btn", text: "Temp role", onclick: () => grantTempRole(u) }),
+      h("button", { class: "btn", text: u.verified ? "Remove Verified" : "Verify User", onclick: async () => {
+        const r = await api("/api/admin/set-verified", { userId: u.id, verified: !u.verified });
+        if (r.error) return toast(r.error.message);
+        toast(u.verified ? `Removed Verified badge from @${u.username || "user"}.` : `Verified @${u.username || "user"}!`);
+        loadUsers();
+      } })
     );
   }
   if (me === "moderator") {
@@ -95,6 +104,7 @@ function userCard(u) {
   const card = h("div", { class: "card" },
     h("div", { class: "line" },
       h("div", {}, h("span", { class: "name", text: name }), h("span", { class: "sub", text: "  @" + (u.username || "?") }),
+        u.verified ? h("span", { class: "badge ok", text: "✓ Verified" }) : "",
         u.role !== "user" ? h("span", { class: "badge role", text: roleLabel }) : "",
         tempBadge,
         u.banned ? h("span", { class: "badge bad", text: "suspended" }) : "",
@@ -335,6 +345,78 @@ async function loadApps() {
   });
 }
 
+/* ----- creator verification applications (owner & co_owner) ----- */
+async function loadVerifications() {
+  const box = $("verifications");
+  if (!box) return;
+  box.replaceChildren(h("div", { class: "msg", text: "Loading verification applications…" }));
+  const r = await api("/api/admin/verifications");
+  box.replaceChildren();
+  if (r.error) { box.append(h("div", { class: "msg", text: r.error.message })); return; }
+  if (!r.data.length) { box.append(h("div", { class: "msg", text: "No verification applications yet." })); return; }
+  r.data.forEach(a => {
+    const st = a.stats || {};
+    const aiBadge = a.ai_verdict
+      ? h("span", { class: "badge " + (a.ai_verdict === "YES" ? "ok" : "bad"), text: `AI: ${a.ai_verdict}${a.ai_score ? ` (${a.ai_score}/10)` : ""}` })
+      : "";
+    const statusBadge = h("span", { class: "badge " + (a.status === "approved" ? "ok" : a.status === "declined" ? "bad" : "role"), text: a.status });
+    const acts = [];
+    if (a.status === "pending" && ["owner", "co_owner"].includes(me)) {
+      acts.push(
+        h("button", { class: "btn p", text: "Accept & Verify", onclick: async () => {
+          const ok = await wtConfirm({
+            title: `Verify @${a.username || "user"}?`,
+            message: "They will receive the Verified checkmark on their profile, bio, and video previews.",
+            icon: "verified",
+            confirmText: "Accept & Verify"
+          });
+          if (!ok) return;
+          const res = await api(`/api/admin/verifications/${encodeURIComponent(a.id)}/decide`, { decision: "approved" });
+          if (res.error) return toast(res.error.message);
+          toast(`Verified @${a.username || "user"}!`);
+          loadVerifications();
+        }}),
+        h("button", { class: "btn bad", text: "Decline", onclick: async () => {
+          const note = await wtPrompt({
+            title: `Decline @${a.username || "user"}?`,
+            message: "Optional reason to send to the user:",
+            placeholder: "Reason for declining (optional)…",
+            icon: "block",
+            confirmText: "Decline",
+            danger: true
+          });
+          if (note === null) return;
+          const res = await api(`/api/admin/verifications/${encodeURIComponent(a.id)}/decide`, { decision: "declined", note: note.trim() });
+          if (res.error) return toast(res.error.message);
+          toast(`Declined verification for @${a.username || "user"}.`);
+          loadVerifications();
+        }})
+      );
+    }
+    box.append(h("div", { class: "card" },
+      h("div", { class: "line" },
+        h("div", {},
+          h("span", { class: "name", text: a.display_name || a.username || "(user)" }),
+          h("span", { class: "sub", text: `  @${a.username || "?"}` }),
+          statusBadge,
+          aiBadge
+        ),
+        h("div", { class: "sub", text: "Applied " + when(a.created_at) })
+      ),
+      h("div", { class: "sub", style: "margin:4px 0 8px", text: `${a.email || ""} · ${st.followers ?? 0} followers · ${st.videos ?? 0} videos · ${st.likesReceived ?? 0} likes received · ${st.communityActions ?? 0} community actions` }),
+      a.bio ? h("div", { class: "tk-rep" }, h("b", { text: "Bio: " }), a.bio) : "",
+      h("div", { class: "tk-rep" }, h("b", { text: "Why verify: " }), a.reason || ""),
+      a.extra ? h("div", { class: "tk-rep" }, h("b", { text: "Extra notes: " }), a.extra) : "",
+      h("div", { class: "tk-rep adm" },
+        h("div", { class: "sub", style: "font-weight:700;margin-bottom:3px", text: `AI Account Overview — ${a.ai_verdict || "PENDING"}${a.ai_score ? ` (${a.ai_score}/10)` : ""}` }),
+        h("div", { text: a.ai_reason || "No AI overview." })
+      ),
+      a.decision_note ? h("div", { class: "sub", style: "margin-top:6px", text: `Decision note: ${a.decision_note}` }) : "",
+      acts.length ? h("div", { class: "acts" }, ...acts) : ""
+    ));
+  });
+}
+
 /* ----- tiktok auto-uploader logs (admin + co_owner + owner) ----- */
 async function loadTikTokLogs() {
   const box = $("ttLogs");
@@ -528,11 +610,12 @@ async function loadReports() {
 
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
-  ["users", "reports", "content", "support", "apps", "ttLogs", "log"].forEach(t => { const el = $(t); if (el) el.classList.toggle("hidden", t !== b.dataset.tab); });
+  ["users", "reports", "content", "support", "apps", "verifications", "ttLogs", "log"].forEach(t => { const el = $(t); if (el) el.classList.toggle("hidden", t !== b.dataset.tab); });
   if (b.dataset.tab === "reports") loadReports();
   if (b.dataset.tab === "content") loadContent();
   if (b.dataset.tab === "support") loadSupport();
   if (b.dataset.tab === "apps") loadApps();
+  if (b.dataset.tab === "verifications") loadVerifications();
   if (b.dataset.tab === "ttLogs") loadTikTokLogs();
   if (b.dataset.tab === "log") loadLog();
 });
@@ -602,7 +685,10 @@ let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUs
       hdrTitle.append(h("span", { class: "badge", style: "font-size:12px;vertical-align:middle", title: "Expires " + when(r.data.role_expires_at), text: "Temp · " + timeLeft(r.data.role_expires_at) }));
     }
   }
-  if (["owner", "co_owner"].includes(me)) $("logTab")?.classList.remove("hidden");
+  if (["owner", "co_owner"].includes(me)) {
+    $("logTab")?.classList.remove("hidden");
+    $("verifTab")?.classList.remove("hidden");
+  }
   if (me === "moderator") {
     $("appsTab")?.classList.add("hidden");
     $("ttLogsTab")?.classList.add("hidden");

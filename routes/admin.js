@@ -78,10 +78,10 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     needAdmin(req);
     await expireTempRoles();
     const q = String(req.query.q || "").trim().slice(0, 60), like = `%${q}%`;
-    const rows = await run(`SELECT u.id, u.email, u.role, u.role_since, u.role_expires_at, u.banned, u.ban_reason, u.restrictions, u.created_at, u.tos_accepted_at, p.username, p.display_name
+    const rows = await run(`SELECT u.id, u.email, u.role, u.role_since, u.role_expires_at, u.banned, u.ban_reason, u.restrictions, u.created_at, u.tos_accepted_at, p.username, p.display_name, p.verified
       FROM users u LEFT JOIN profiles p ON p.id = u.id
       WHERE u.role != 'system' ${q ? "AND (u.email LIKE ? OR p.username LIKE ? OR p.display_name LIKE ?)" : ""} ORDER BY u.created_at DESC LIMIT 60`, q ? [like, like, like] : []);
-    return { data: rows.map(r => ({ ...r, banned: !!r.banned, restrictions: safeArr(r.restrictions) })), error: null };
+    return { data: rows.map(r => ({ ...r, banned: !!r.banned, verified: !!r.verified, restrictions: safeArr(r.restrictions) })), error: null };
   }));
   app.post("/api/admin/reset-password", limit(30, 600000), wrap(async req => {
     const me = needAdmin(req); if (!["admin", "co_owner", "owner"].includes(me.role)) throw new HttpError(403, "Admins or higher only");
@@ -180,11 +180,12 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
     const reqRole = String(req.body?.role || "user").trim().toLowerCase();
     if (!allowed.includes(reqRole)) throw new HttpError(403, `You can't assign the "${reqRole}" role.`);
 
-    // Enforce single Co-Owner limit
+    // Enforce up to 2 Co-Owners limit
     if (reqRole === "co_owner" && t.role !== "co_owner") {
-      const existingCo = (await run("SELECT u.id, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role = 'co_owner' AND u.id != ?", [t.id]))[0];
-      if (existingCo) {
-        throw new HttpError(409, `There can only be 1 Co-Owner at a time (@${existingCo.username || "unknown"} is already Co-Owner). Demote them first.`);
+      const existingCos = await run("SELECT u.id, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.role = 'co_owner' AND u.id != ?", [t.id]);
+      if (existingCos.length >= 2) {
+        const names = existingCos.map(c => "@" + (c.username || "unknown")).join(" and ");
+        throw new HttpError(409, `There can only be up to 2 Co-Owners at a time (${names} are already Co-Owners). Demote one first.`);
       }
     }
 

@@ -32,7 +32,7 @@ const run = async (sql, args = []) => rowsOf(await db.execute({ sql, args }));
 
 /* ---------------- tables, and who may do what (replaces Supabase row-level security) ---------------- */
 const TABLES = {
-  profiles:    { cols: ["id", "username", "display_name", "bio", "avatar_url", "theme", "created_at"], pk: ["id"], json: ["theme"] },
+  profiles:    { cols: ["id", "username", "display_name", "bio", "avatar_url", "theme", "created_at", "verified", "verified_at"], pk: ["id"], json: ["theme"], bool: ["verified"] },
   videos:      { cols: ["id", "user_id", "title", "description", "captions", "video_url", "storage_path", "orientation", "created_at", "hashtags", "media_type", "photos"], pk: ["id"], json: ["hashtags", "photos"] },
   likes:       { cols: ["video_id", "user_id", "created_at"], pk: ["video_id", "user_id"] },
   comments:    { cols: ["id", "video_id", "user_id", "text", "parent_id", "created_at"], pk: ["id"] },
@@ -60,6 +60,9 @@ async function migrate() {
   if (!cols.includes("photos")) await db.execute("ALTER TABLE videos ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
   const ccols = (await db.execute("PRAGMA table_info(comments)")).rows.map(r => r[1]);
   if (!ccols.includes("parent_id")) await db.execute("ALTER TABLE comments ADD COLUMN parent_id TEXT");
+  const pcols = (await db.execute("PRAGMA table_info(profiles)")).rows.map(r => r[1]);
+  if (!pcols.includes("verified")) await db.execute("ALTER TABLE profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0");
+  if (!pcols.includes("verified_at")) await db.execute("ALTER TABLE profiles ADD COLUMN verified_at TEXT");
   await db.batch([
     "CREATE TABLE IF NOT EXISTS video_views (user_id TEXT NOT NULL, video_id TEXT NOT NULL, liked INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (user_id, video_id))",
     "CREATE INDEX IF NOT EXISTS idx_videos_user ON videos(user_id, created_at)",
@@ -71,6 +74,23 @@ async function migrate() {
     "CREATE INDEX IF NOT EXISTS idx_ublock_blocked ON user_blocks(blocked_id)",
     "CREATE TABLE IF NOT EXISTS google_links (user_id TEXT PRIMARY KEY, google_sub TEXT NOT NULL UNIQUE, google_email TEXT NOT NULL, google_name TEXT, linked_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS tiktok_links (user_id TEXT PRIMARY KEY, tiktok_handle TEXT NOT NULL UNIQUE, tiktok_nickname TEXT, linked_at TEXT NOT NULL)",
+    `CREATE TABLE IF NOT EXISTS verification_applications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      extra TEXT,
+      stats_json TEXT NOT NULL DEFAULT '{}',
+      ai_verdict TEXT NOT NULL DEFAULT 'PENDING',
+      ai_score INTEGER,
+      ai_reason TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by TEXT,
+      reviewed_at TEXT,
+      decision_note TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_verif_apps_user ON verification_applications(user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_verif_apps_status ON verification_applications(status, created_at DESC)",
   ], "write");
 }
 

@@ -28,8 +28,8 @@ async function listVideos() {
   const userIds = [...new Set(vids.map(v => v.user_id))];
   const vidIds = vids.map(v => v.id);
 
-  const [profRes, likeRes, cmtRes, soundRes, shareRes, viewRes] = await Promise.all([
-    sb.from("profiles").select("id, username, display_name").in("id", userIds),
+  const [profRes, likeRes, cmtRes, soundRes, shareRes] = await Promise.all([
+    sb.from("profiles").select("id, username, display_name, verified").in("id", userIds),
     sb.from("likes").select("video_id, user_id").in("video_id", vidIds),
     sb.from("comments").select("video_id").in("video_id", vidIds),
     fetch("/api/video-sounds?ids=" + encodeURIComponent(vidIds.slice(0, 50).join(",")))
@@ -37,16 +37,12 @@ async function listVideos() {
       .catch(() => ({ data: {} })),
     fetch("/api/video-shares?ids=" + encodeURIComponent(vidIds.slice(0, 100).join(",")))
       .then(r => r.json())
-      .catch(() => ({ data: {} })),
-    fetch("/api/video-views?ids=" + encodeURIComponent(vidIds.slice(0, 100).join(",")))
-      .then(r => r.json())
       .catch(() => ({ data: {} }))
   ]);
 
   const profMap = Object.fromEntries((profRes.data || []).map(p => [p.id, p]));
   const soundMap = soundRes?.data || {};
   const shareMap = shareRes?.data || {};
-  const viewMap = viewRes?.data || {};
   const likeCounts = {}, likedSet = new Set(), cmtCounts = {};
   (likeRes.data || []).forEach(l => {
     likeCounts[l.video_id] = (likeCounts[l.video_id] || 0) + 1;
@@ -69,10 +65,10 @@ async function listVideos() {
     hashtags: v.hashtags || [],
     sound: soundMap[v.id] || null,
     username: profMap[v.user_id]?.username || null,
+    verified: Boolean(profMap[v.user_id]?.verified),
     likesCount: likeCounts[v.id] || 0,
     commentsCount: cmtCounts[v.id] || 0,
     sharesCount: shareMap[v.id] || 0,
-    viewsCount: viewMap[v.id] || 0,
     created_at: v.created_at || null,
     likedByMe: likedSet.has(v.id)
   })));
@@ -246,8 +242,8 @@ function slide(v) {
   const isPhoto = v.media_type === "photo" || (Array.isArray(v.photos) && v.photos.length > 0) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(v.src || "");
   s.dataset.mediaType = isPhoto ? "photo" : "video";
 
-  const by = v.username ? `<small><a href="/profile?u=${encodeURIComponent(v.username)}">@${escapeHtml(v.username)}</a></small>` : "";
-  const viewsBadge = `<small class="cap-views" data-views-vid="${escapeHtml(v.id)}" style="display:inline-flex;align-items:center;gap:4px;opacity:.85;margin-left:8px;font-size:12px"><span class="ms" style="font-size:15px">visibility</span><span class="vc-num">${v.viewsCount || 0}</span></small>`;
+  const vCheck = v.verified ? `<span class="ms fill" title="Verified" style="font-size:15px;color:#38bdf8;vertical-align:middle;margin-left:3px">verified</span>` : "";
+  const by = v.username ? `<small><a href="/profile?u=${encodeURIComponent(v.username)}" style="display:inline-flex;align-items:center">@${escapeHtml(v.username)}${vCheck}</a></small>` : "";
   const orientClass = v.orientation === "landscape" || v.orientation === "square" ? " " + v.orientation : "";
   const sndHtml = v.sound?.audio_url ? `<audio class="wt-vid-snd" loop preload="none" src="${escapeHtml(v.sound.audio_url)}"></audio>` : "";
   const mediaHtml = isPhoto
@@ -264,7 +260,7 @@ function slide(v) {
        </div>`
     : `<video playsinline muted preload="none"></video>`;
 
-  s.innerHTML = `<div class="player${orientClass}">${mediaHtml}<div class="cap"><span class="cap-t"></span>${by}${viewsBadge}</div></div>
+  s.innerHTML = `<div class="player${orientClass}">${mediaHtml}<div class="cap"><span class="cap-t"></span>${by}</div></div>
     ${sndHtml}
     <div class="vid-seek-wrap"${isPhoto && !sndHtml ? ' style="display:none"' : ""}>
       <input type="range" class="vid-seek" min="0" max="1000" value="0" aria-label="Seek">

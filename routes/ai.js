@@ -667,6 +667,261 @@ module.exports = function mountAI({ app, db, run, wrap, uidFrom, HttpError, nowI
     return { data: { userMsg, aiMsg }, error: null };
   }));
 
+  /* ---------- Creator Verification Applications + AI Overview + Owner/Co-Owner Review ---------- */
+  let verifTableReady = false;
+  async function ensureVerifAppsTable() {
+    if (verifTableReady) return;
+    await db.batch([
+      `CREATE TABLE IF NOT EXISTS verification_applications (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        extra TEXT,
+        stats_json TEXT NOT NULL DEFAULT '{}',
+        ai_verdict TEXT NOT NULL DEFAULT 'PENDING',
+        ai_score INTEGER,
+        ai_reason TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        reviewed_by TEXT,
+        reviewed_at TEXT,
+        decision_note TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_verif_apps_user ON verification_applications(user_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_verif_apps_status ON verification_applications(status, created_at DESC)"
+    ], "write");
+    verifTableReady = true;
+  }
+
+  async function getVerificationStats(uid) {
+    const [profRows, folRows, vidRows, cmtRows, likesGivenRows, likesRecvRows, msgRows] = await Promise.all([
+      run("SELECT u.email, u.created_at, u.restrictions, u.banned, p.username, p.display_name, p.bio, p.verified, p.verified_at FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM follows WHERE following_id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM videos WHERE user_id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM comments WHERE user_id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM likes WHERE user_id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM likes l JOIN videos v ON v.id = l.video_id WHERE v.user_id = ?", [uid]),
+      run("SELECT COUNT(*) n FROM messages WHERE sender_id = ?", [uid])
+    ]);
+    const prof = profRows[0] || {};
+    let restrictions = [];
+    try { restrictions = JSON.parse(prof.restrictions || "[]"); } catch {}
+    if (!Array.isArray(restrictions)) restrictions = [];
+    const followers = Number(folRows[0]?.n || 0);
+    const videos = Number(vidRows[0]?.n || 0);
+    const comments = Number(cmtRows[0]?.n || 0);
+    const likesGiven = Number(likesGivenRows[0]?.n || 0);
+    const likesReceived = Number(likesRecvRows[0]?.n || 0);
+    const messagesSent = Number(msgRows[0]?.n || 0);
+    const communityActions = comments + likesGiven + messagesSent;
+    const goodStanding = restrictions.length === 0 && !prof.banned;
+
+    const requirements = [
+      { key: "followers", label: "At least 10 followers", met: followers >= 10, current: followers, required: 10 },
+      { key: "videos", label: "At least 1 video posted", met: videos >= 1, current: videos, required: 1 },
+      { key: "community", label: "Active in the community (3+ comments, likes, or messages)", met: communityActions >= 3, current: communityActions, required: 3 },
+      { key: "standing", label: "Account in good standing (no restrictions)", met: goodStanding }
+    ];
+
+    return {
+      prof,
+      restrictions,
+      verified: Boolean(prof.verified),
+      verified_at: prof.verified_at || null,
+      stats: { followers, videos, comments, likesGiven, likesReceived, messagesSent, communityActions },
+      requirements,
+      eligible: requirements.every(r => r.met)
+    };
+  }
+
+  app.get("/api/verification/status", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensureVerifAppsTable();
+    const info = await getVerificationStats(uid);
+    const latest = (await run(
+      "SELECT id, status, ai_verdict, ai_score, decision_note, created_at, reviewed_at FROM verification_applications WHERE user_id = ? ORDER BY created_at DESC LIMIT 1",
+      [uid]
+    ))[0] || null;
+    return {
+      data: {
+        verified: info.verified,
+        verified_at: info.verified_at,
+        stats: info.stats,
+        requirements: info.requirements,
+        eligible: info.eligible,
+        latestApplication: latest
+      },
+      error: null
+    };
+  }));
+
+  app.post("/api/verification/apply", wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    await ensureVerifAppsTable();
+
+    const info = await getVerificationStats(uid);
+    if (info.verified) throw new HttpError(400, "Your account is already verified.");
+
+    const pending = await run("SELECT 1 FROM verification_applications WHERE user_id = ? AND status = 'pending'", [uid]);
+    if (pending.length) throw new HttpError(409, "You already have a pending verification application awaiting review.");
+
+    if (info.stats.followers < 10) throw new HttpError(400, "You need at least 10 followers to apply for verification.");
+    if (info.stats.videos < 1) throw new HttpError(400, "You must have at least 1 video posted to apply.");
+    if (info.stats.communityActions < 3) throw new HttpError(400, "You need a bit more community activity (comments, likes, or messages) before applying.");
+    if (info.restrictions.length > 0 || info.prof.banned) throw new HttpError(403, "Accounts with active restrictions cannot apply for verification.");
+
+    const reason = String(req.body?.reason || "").trim().slice(0, 800);
+    const extra = String(req.body?.extra || "").trim().slice(0, 500);
+    if (reason.length < 10) throw new HttpError(400, "Please write at least a short explanation (10+ characters) of why you should be verified.");
+
+    // Run AI Overview on the applicant's account & application
+    let aiVerdict = "YES";
+    let aiScore = 7;
+    let aiReason = "Account meets all verification requirements (10+ followers, 1+ video, community activity, and good standing).";
+    const key = adminFormKey() || aiKey();
+    if (key) {
+      const prompt = [
+        `Applicant: ${info.prof.display_name || ""} (@${info.prof.username || "user"})`,
+        `Joined: ${info.prof.created_at || "unknown"}`,
+        `Bio: ${info.prof.bio || "(empty)"}`,
+        `Stats: ${info.stats.followers} followers, ${info.stats.videos} videos, ${info.stats.likesReceived} likes received, ${info.stats.comments} comments, ${info.stats.likesGiven} likes given, ${info.stats.messagesSent} messages sent.`,
+        `Restrictions: ${info.restrictions.length ? info.restrictions.join(", ") : "none"}.`,
+        ``,
+        `Why they want to be verified: ${reason}`,
+        `Extra notes/links: ${extra || "(none)"}`,
+        ``,
+        `Review this Web Tok creator's verification application. Reply in JSON ONLY with keys: "verdict" ("YES" or "NO"), "score" (integer 1-10), and "overview" (2-3 concise sentences summarizing their account activity and why you recommend YES or NO).`
+      ].join("\n");
+      try {
+        const rawReply = await callNim(key, CHAT_MODELS, [
+          { role: "system", content: "You are an AI verification reviewer for Web Tok. Output valid JSON only: {\"verdict\":\"YES\"|\"NO\",\"score\":1-10,\"overview\":\"...\"}." },
+          { role: "user", content: prompt }
+        ], 320);
+        const jm = /\{[\s\S]*\}/.exec(rawReply);
+        if (jm) {
+          const parsed = JSON.parse(jm[0]);
+          const v = String(parsed.verdict || parsed.recommend || "").toUpperCase();
+          aiVerdict = (v === "YES" || v === "APPROVE") ? "YES" : "NO";
+          aiScore = Math.min(10, Math.max(1, parseInt(parsed.score, 10) || (aiVerdict === "YES" ? 7 : 4)));
+          aiReason = String(parsed.overview || parsed.reason || rawReply).trim().slice(0, 600);
+        } else {
+          aiVerdict = /\b(YES|APPROVE)\b/i.test(rawReply) ? "YES" : "NO";
+          aiReason = rawReply.slice(0, 600);
+        }
+      } catch (e) {
+        aiVerdict = info.eligible ? "YES" : "NO";
+        aiScore = info.eligible ? 7 : 4;
+        aiReason = `Automatic fallback review (AI temporarily unavailable): Meets all verification requirements (${info.stats.followers} followers, ${info.stats.videos} videos, ${info.stats.communityActions} community actions).`;
+      }
+    }
+
+    const id = crypto.randomUUID(), ts = nowIso();
+    await db.execute({
+      sql: `INSERT INTO verification_applications (id, user_id, reason, extra, stats_json, ai_verdict, ai_score, ai_reason, status, created_at)
+            VALUES (?,?,?,?,?,?,?,?,'pending',?)`,
+      args: [id, uid, reason, extra, JSON.stringify(info.stats), aiVerdict, aiScore, aiReason, ts]
+    });
+
+    // Notify Owner and Co-Owners
+    await ensureNotifAccount();
+    const owners = await run("SELECT id FROM users WHERE role IN ('owner', 'co_owner') AND banned = 0 AND id != ?", [uid]);
+    const notifMsg = `New Verification Application from @${info.prof.username || "user"} (${info.stats.followers} followers, ${info.stats.videos} videos).\nAI Overview: ${aiVerdict}${aiScore ? ` (${aiScore}/10)` : ""} — ${aiReason}\nReview it in the Admin panel → Verification tab.`;
+    for (const o of owners) {
+      await db.execute({
+        sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+        args: [NOTIF_ID, o.id, notifMsg, ts]
+      }).catch(() => {});
+    }
+
+    return { data: { id, status: "pending", ai_verdict: aiVerdict, ai_score: aiScore, ai_reason: aiReason, created_at: ts }, error: null };
+  }));
+
+  app.get("/api/admin/verifications", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (!["owner", "co_owner"].includes(req.wt.role)) throw new HttpError(403, "Only the Owner and Co-Owners can review verification applications.");
+    await ensureVerifAppsTable();
+    const rows = await run(`
+      SELECT a.*, p.username, p.display_name, p.bio, p.avatar_url, p.verified AS currently_verified,
+             u.email, u.created_at AS user_created_at
+      FROM verification_applications a
+      LEFT JOIN profiles p ON p.id = a.user_id
+      LEFT JOIN users u ON u.id = a.user_id
+      ORDER BY CASE WHEN a.status = 'pending' THEN 0 ELSE 1 END, a.created_at DESC
+      LIMIT 100`);
+    const out = rows.map(r => {
+      let stats = {};
+      try { stats = JSON.parse(r.stats_json || "{}"); } catch {}
+      return { ...r, stats, currently_verified: Boolean(r.currently_verified) };
+    });
+    return { data: out, error: null };
+  }));
+
+  app.post("/api/admin/verifications/:id/decide", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (!["owner", "co_owner"].includes(req.wt.role)) throw new HttpError(403, "Only the Owner and Co-Owners can accept or decline verification applications.");
+    await ensureVerifAppsTable();
+
+    const id = String(req.params.id || "").trim();
+    const rawDec = String(req.body?.decision || "").trim().toLowerCase();
+    const decision = (rawDec === "approved" || rawDec === "accept") ? "approved" : (rawDec === "declined" || rawDec === "decline") ? "declined" : null;
+    if (!decision) throw new HttpError(400, "Decision must be 'approved' or 'declined'.");
+
+    const appRow = (await run("SELECT * FROM verification_applications WHERE id = ?", [id]))[0];
+    if (!appRow) throw new HttpError(404, "Verification application not found.");
+    if (appRow.status !== "pending") throw new HttpError(400, "This verification application has already been reviewed.");
+
+    const appUser = (await run("SELECT u.email, p.username FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [appRow.user_id]))[0] || {};
+    const note = String(req.body?.note || "").trim().slice(0, 500);
+    const ts = nowIso();
+
+    await db.execute({
+      sql: "UPDATE verification_applications SET status = ?, reviewed_by = ?, reviewed_at = ?, decision_note = ? WHERE id = ?",
+      args: [decision, req.wt.uid, ts, note || null, id]
+    });
+
+    if (decision === "approved") {
+      await db.execute({
+        sql: "UPDATE profiles SET verified = 1, verified_at = ? WHERE id = ?",
+        args: [ts, appRow.user_id]
+      });
+    }
+
+    await db.execute({
+      sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+      args: [req.wt.uid, decision === "approved" ? "verify_approve" : "verify_decline", `@${appUser.username || "user"} (${appUser.email || appRow.user_id})${note ? " — " + note : ""}`.slice(0, 500), ts]
+    }).catch(() => {});
+
+    await ensureNotifAccount();
+    const msg = decision === "approved"
+      ? "Congratulations! Your Web Tok verification application was accepted! You now have the Verified checkmark on your profile and videos."
+      : `Your Web Tok verification application was declined at this time.${note ? "\n\nReason: " + note : ""}`;
+    await db.execute({
+      sql: "INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?,?,?,?)",
+      args: [NOTIF_ID, appRow.user_id, msg, ts]
+    }).catch(() => {});
+
+    return { data: { id, status: decision, userId: appRow.user_id, username: appUser.username || null }, error: null };
+  }));
+
+  app.post("/api/admin/set-verified", wrap(async req => {
+    if (!req.wt) throw new HttpError(401, "Sign in required");
+    if (!["owner", "co_owner"].includes(req.wt.role)) throw new HttpError(403, "Only the Owner and Co-Owners can change verified badges.");
+    const userId = String(req.body?.userId || "").trim();
+    const verified = Boolean(req.body?.verified);
+    if (!userId) throw new HttpError(400, "Missing userId.");
+    const ts = nowIso();
+    await db.execute({
+      sql: "UPDATE profiles SET verified = ?, verified_at = ? WHERE id = ?",
+      args: [verified ? 1 : 0, verified ? ts : null, userId]
+    });
+    const u = (await run("SELECT username FROM profiles WHERE id = ?", [userId]))[0] || {};
+    await db.execute({
+      sql: "INSERT INTO admin_log (admin_id, action, detail, created_at) VALUES (?,?,?,?)",
+      args: [req.wt.uid, verified ? "verify_grant" : "verify_revoke", `@${u.username || userId}`, ts]
+    }).catch(() => {});
+    return { data: { userId, verified }, error: null };
+  }));
+
   app.get("/games", (_req, res) => res.sendFile(path.join(__dirname, "../public/pages/games.html")));
   app.get("/developer", (_req, res) => res.sendFile(path.join(__dirname, "../public/pages/developer.html")));
   app.get("/shop", (_req, res) => res.sendFile(path.join(__dirname, "../public/pages/shop.html")));
