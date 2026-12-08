@@ -334,6 +334,14 @@ function mountGDriveRoutes({ app, uidFrom, HttpError, limit }) {
   async function streamMedia(req, res, isHead) {
     const fileId = String(req.params.fileId || "").trim();
     if (!GDRIVE_ID_RE.test(fileId)) return res.status(400).end("Invalid file ID");
+
+    // Offload media streaming to Cloudflare Worker when configured (saves ~95% Render bandwidth!)
+    const proxyBase = String(process.env.GDRIVE_MEDIA_PROXY_URL || "").trim().replace(/\/+$/, "");
+    if (proxyBase) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      return res.redirect(302, `${proxyBase}/${encodeURIComponent(fileId)}`);
+    }
+
     if (!isGDriveConfigured()) return res.status(503).end("Google Drive storage not configured");
 
     const rawRange = typeof req.headers.range === "string" && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/.test(req.headers.range.trim())
