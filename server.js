@@ -1057,6 +1057,7 @@ app.post("/api/storage/remove", wrap(async req => {
 }));
 
 const page = f => (_q, res) => res.sendFile(path.join(__dirname, "public", "pages", f));
+app.get(["/webtok", "/webtok.html"], page("webtok.html"));
 app.get(["/scroll", "/feed"], page("scroll.html"));
 app.get("/upload", page("upload.html"));
 app.get("/messages", page("messages.html"));

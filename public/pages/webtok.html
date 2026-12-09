@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Web Tok</title>
+<link rel="icon" href="/images/logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/landing.css">
+<style>
+.home-stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.stat-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;background:var(--card);color:var(--text);font-size:13px;font-weight:600;box-shadow:0 3px 10px #0001}
+.stat-pill .ms{font-size:17px;color:var(--primary)}
+.stat-pill strong{font-weight:800;color:var(--primary)}
+.stat-pill .live-dot{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33;flex:none}
+@media(max-width:900px){.home-stats{justify-content:center}}
+</style>
+</head>
+<body data-page="landing">
+<div id="wp-layer"></div>
+<div id="wp-scrim"></div>
+
+<section id="landing">
+  <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+
+  <header class="top-nav">
+    <div class="brand-row" id="wtHomeLogo" title="Web Tok">
+      <img src="/images/logo.png" alt="" width="40" height="40">
+      <span class="logo">Web Tok</span>
+      <span class="wt-mob-badge" style="display:none">WebTok Mobile</span>
+    </div>
+    <nav class="nav-links" aria-label="Quick navigation">
+      <a class="nav-pill" href="/scroll"><span class="ms">play_circle</span>Feed</a>
+      <a class="nav-pill" href="/games"><span class="ms">sports_esports</span>Games</a>
+      <a class="nav-pill" href="/shop"><span class="ms">storefront</span>Shop</a>
+      <a class="nav-pill" href="/developer"><span class="ms">code</span>Studio</a>
+      <a class="nav-pill" href="/messages"><span class="ms">chat</span>DMs</a>
+      <a class="nav-pill" href="/apk/webtok.apk" download="WebTok.apk"><span class="ms">android</span>APK</a>
+      <a class="nav-pill primary" id="signin" href="/login">Sign in</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div class="copy">
+      <div class="eyebrow"><span class="ms fill">auto_awesome</span>Material You Social + Arcade</div>
+      <h1>Short videos.<br><em>Big</em> vibes.</h1>
+      <p class="tag">Scroll the For You feed, play 3D Blockland &amp; arcade games, build your own games with AI or Scratch blocks, earn Tok Coins, and customize everything.</p>
+      <div class="row">
+        <a class="btn primary big" id="start" href="/scroll#fyp"><span class="ms">play_arrow</span>Start scrolling</a>
+        <a class="btn big" href="/games"><span class="ms">sports_esports</span>Play Mini Games</a>
+        <a class="btn big" href="/developer"><span class="ms">code</span>Build a Game</a>
+        <a class="btn tonal big" href="/apk/webtok.apk" download="WebTok.apk"><span class="ms">android</span>Get Android APK</a>
+      </div>
+      <div class="chips">
+        <span><span class="ms">bolt</span>For You Feed</span>
+        <span><span class="ms">view_in_ar</span>3D Blockland</span>
+        <span><span class="ms">toll</span>Tok Coins &amp; Shop</span>
+        <span><span class="ms">chat</span>Friends &amp; DMs</span>
+        <span><span class="ms">palette</span>Material You</span>
+      </div>
+      <div class="home-stats" id="wtHomeStats" aria-label="Community stats">
+        <div class="stat-pill"><span class="ms">group</span><strong id="stTotal">—</strong> users</div>
+        <div class="stat-pill"><span class="live-dot"></span><strong id="stOnline">—</strong> online now</div>
+      </div>
+    </div>
+
+    <div class="art">
+      <div class="phone">
+        <div class="phone-top"><span>For You</span><span>Following</span></div>
+        <span class="ms play">play_arrow</span>
+        <div class="phone-rail">
+          <i class="ms fill">favorite</i>
+          <i class="ms fill">chat_bubble</i>
+          <i class="ms fill">music_note</i>
+        </div>
+        <div class="bars"><i></i><i></i><i></i></div>
+      </div>
+      <div class="fl f1"><span class="ms">favorite</span>Stickers &amp; Banners</div>
+      <div class="fl f2"><span class="ms">sports_esports</span>11+ Mini Games</div>
+      <div class="fl f3"><span class="ms">toll</span>Send Tok Coins</div>
+      <div class="fl f4"><span class="ms">auto_awesome</span>Custom Themes</div>
+    </div>
+  </div>
+
+  <section class="showcase" aria-label="Everything inside Web Tok">
+    <div class="sec-head">
+      <h2>Everything inside <em>Web Tok</em></h2>
+      <p>More than just a video feed — jump straight into any corner of the app.</p>
+    </div>
+
+    <div class="bento">
+      <a class="b-card wide accent-a" href="/scroll#fyp">
+        <div class="b-ic"><span class="ms fill">smart_display</span></div>
+        <div class="b-body">
+          <div class="b-tag">Video Feed</div>
+          <h3>For You, Following &amp; Friends</h3>
+          <p>Watch vertical &amp; landscape clips, drop animated Lottie stickers in comments, equip video banners, and search by #hashtags.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card accent-b" href="/games">
+        <div class="b-ic"><span class="ms fill">sports_esports</span></div>
+        <div class="b-body">
+          <div class="b-tag">Arcade</div>
+          <h3>Mini Games &amp; 3D Blockland</h3>
+          <p>Play Blockland, Target Range, Snake, Flappy Tok, 2048, Meteor Dodge, and community-made games.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card accent-c" href="/developer">
+        <div class="b-ic"><span class="ms fill">code</span></div>
+        <div class="b-body">
+          <div class="b-tag">Creator Studio</div>
+          <h3>Build &amp; Publish Games</h3>
+          <p>Code in Python Turtle, Scratch Blocks + pixel NPC drawer, HTML/JS, or let the Developer AI build for you.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card accent-d" href="/shop">
+        <div class="b-ic"><span class="ms fill">storefront</span></div>
+        <div class="b-body">
+          <div class="b-tag">Economy</div>
+          <h3>Tok Coins &amp; Item Shop</h3>
+          <p>Unlock profile frames, sprites, and video banners — or transfer Tok Coins directly to friends.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card accent-e" href="/messages">
+        <div class="b-ic"><span class="ms fill">forum</span></div>
+        <div class="b-body">
+          <div class="b-tag">Social</div>
+          <h3>Messages &amp; Calls</h3>
+          <p>DM friends, start group chats, and stay connected right inside Web Tok.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card wide accent-f" href="/profile">
+        <div class="b-ic"><span class="ms fill">palette</span></div>
+        <div class="b-body">
+          <div class="b-tag">Personalize</div>
+          <h3>Material You Themes, Wallpapers &amp; Sounds</h3>
+          <p>Pick any color palette, light or dark mode, custom wallpapers, and discover hidden Easter eggs like the Capri desktop pet.</p>
+        </div>
+        <span class="b-go"><span class="ms">arrow_forward</span></span>
+      </a>
+
+      <a class="b-card wide accent-b" href="/apk/webtok.apk" download="WebTok.apk">
+        <div class="b-ic"><span class="ms fill">android</span></div>
+        <div class="b-body">
+          <div class="b-tag">Android App</div>
+          <h3>Get the Web Tok APK</h3>
+          <p>Install Web Tok directly on your Android phone with full-screen feed playback, uploads, DMs, and voice calls.</p>
+        </div>
+        <span class="b-go"><span class="ms">download</span></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="quick-strip" aria-label="Quick launch">
+    <span>Quick launch:</span>
+    <a href="/scroll#fyp">For You</a>
+    <a href="/scroll#following">Following</a>
+    <a href="/games">Mini Games</a>
+    <a href="/developer">Developer Studio</a>
+    <a href="/shop">Tok Shop</a>
+    <a href="/sounds">Sounds</a>
+    <a href="/activity">Activity</a>
+    <a href="/messages">Messages</a>
+    <a href="/apk/webtok.apk" download="WebTok.apk">Android APK</a>
+  </section>
+
+  <footer class="legal">
+    <span>Web Tok · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></span>
+    <span class="egg-hint">Tip: tap the Web Tok logo 10 times for a surprise</span>
+  </footer>
+</section>
+
+<script src="/config.js"></script>
+<script src="/js/wt-local.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/theme.js"></script>
+<script src="/js/auth.js"></script>
+<script src="/js/landing.js"></script>
+<script src="/js/pc-look.js"></script>
+<script>
+(function(){
+  const logo = document.getElementById("wtHomeLogo");
+  if (!logo) return;
+  let taps = 0, tmr = 0;
+  logo.addEventListener("click", () => {
+    clearTimeout(tmr);
+    taps++;
+    logo.style.transform = "scale(0.95)";
+    setTimeout(() => logo.style.transform = "", 90);
+    tmr = setTimeout(() => { taps = 0; }, 3500);
+    if (taps >= 10) {
+      taps = 0;
+      if (window.openSecretSettings) window.openSecretSettings();
+    }
+  });
+})();
+</script>
+</body>
+</html>

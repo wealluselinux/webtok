@@ -3,207 +3,817 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Web Tok</title>
-<link rel="icon" href="/images/logo.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
-<link rel="stylesheet" href="/css/base.css">
-<link rel="stylesheet" href="/css/landing.css">
+<title>Linden Panel — Primary Care &amp; Diagnostic Medicine</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f766e'/%3E%3Cpath d='M28 16h8v12h12v8H36v12h-8V36H16v-8h12z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-.home-stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.stat-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;background:var(--card);color:var(--text);font-size:13px;font-weight:600;box-shadow:0 3px 10px #0001}
-.stat-pill .ms{font-size:17px;color:var(--primary)}
-.stat-pill strong{font-weight:800;color:var(--primary)}
-.stat-pill .live-dot{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33;flex:none}
-@media(max-width:900px){.home-stats{justify-content:center}}
+  :root {
+    --bg: #f6f9f8;
+    --surface: #ffffff;
+    --surface-alt: #eef5f3;
+    --primary: #0f766e;
+    --primary-dark: #115e59;
+    --primary-soft: #ccfbf1;
+    --accent: #0284c7;
+    --text: #132a27;
+    --muted: #526b67;
+    --border: #d7e5e2;
+    --shadow: 0 10px 30px rgba(15, 45, 40, 0.07);
+    --radius: 16px;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  /* Top Utility Bar */
+  .utility-bar {
+    background: var(--primary-dark);
+    color: #e6f4f1;
+    font-size: 13px;
+    padding: 7px 24px;
+  }
+  .utility-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Main Header with Top Search Bar */
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--primary), #14b8a6);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+  }
+  .brand-sub {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.1;
+  }
+
+  .top-search {
+    flex: 1 1 280px;
+    max-width: 460px;
+    display: flex;
+    align-items: center;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 6px 4px 14px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .top-search:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+    background: #fff;
+  }
+  .top-search svg {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .top-search input {
+    border: 0;
+    background: transparent;
+    outline: none;
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .top-search input::placeholder { color: #758e8a; }
+  .top-search button {
+    border: 0;
+    background: var(--primary);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 15px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s;
+  }
+  .top-search button:hover { background: var(--primary-dark); }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-left: auto;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .nav-links a:hover { color: var(--primary); }
+  .nav-cta {
+    background: var(--surface-alt);
+    color: var(--primary-dark) !important;
+    padding: 8px 15px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+  .nav-cta:hover { background: var(--primary-soft); }
+
+  /* Search results banner */
+  .search-results-wrap {
+    max-width: 1180px;
+    margin: 14px auto 0;
+    padding: 0 24px;
+    display: none;
+  }
+  .search-results-wrap.open { display: block; }
+  .search-results-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    box-shadow: var(--shadow);
+  }
+  .search-results-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .search-close {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .search-result-list {
+    display: grid;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .search-result-item {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .search-result-item strong { display: block; color: var(--primary-dark); }
+
+  /* Container */
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 56px 0 44px;
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 36px;
+    align-items: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin-bottom: 16px;
+  }
+  .badge-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .hero h1 {
+    margin: 0 0 16px;
+    font-size: clamp(32px, 4.4vw, 48px);
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+  }
+  .hero p {
+    margin: 0 0 26px;
+    font-size: 17px;
+    color: var(--muted);
+    max-width: 58ch;
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.12s, background 0.15s;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary {
+    background: var(--primary);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border);
+  }
+  .btn-secondary:hover { background: var(--surface-alt); }
+
+  .hero-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 26px;
+    box-shadow: var(--shadow);
+  }
+  .hero-card h2 {
+    margin: 0 0 14px;
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hours-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .hours-list li {
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .hours-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .hours-list span:first-child { color: var(--muted); }
+  .hours-list strong { color: var(--text); }
+  .clinic-note {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--surface-alt);
+    font-size: 13px;
+    color: var(--primary-dark);
+  }
+
+  /* Highlights Strip */
+  .highlights {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 52px;
+  }
+  .hl-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    font-size: 14px;
+  }
+  .hl-item strong { display: block; font-size: 15px; margin-bottom: 3px; }
+  .hl-item span { color: var(--muted); font-size: 13px; }
+
+  /* Sections */
+  section.block { padding: 36px 0 48px; }
+  .sec-title {
+    margin: 0 0 8px;
+    font-size: 28px;
+    letter-spacing: -0.02em;
+  }
+  .sec-sub {
+    margin: 0 0 26px;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: 0 4px 16px rgba(15, 45, 40, 0.04);
+  }
+  .card-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: var(--surface-alt);
+    color: var(--primary);
+    display: grid;
+    place-items: center;
+    margin-bottom: 14px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 18px; }
+  .card p { margin: 0; font-size: 14px; color: var(--muted); }
+
+  /* Doctors */
+  .doc-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0f766e, #0ea5e9);
+    color: #fff;
+    font-weight: 700;
+    font-size: 18px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 14px;
+  }
+  .doc-role {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--primary);
+    margin-bottom: 8px;
+  }
+
+  /* Appointment Box */
+  .appt-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 32px;
+    box-shadow: var(--shadow);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    align-items: start;
+  }
+  .appt-form {
+    display: grid;
+    gap: 14px;
+  }
+  .form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 5px;
+    color: var(--text);
+  }
+  .field input, .field select, .field textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font: inherit;
+    font-size: 14px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    outline: none;
+    border-color: var(--primary);
+    background: #fff;
+  }
+  .appt-success {
+    display: none;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* Footer */
+  footer {
+    margin-top: 48px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    padding: 28px 24px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .footer-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  @media (max-width: 920px) {
+    .hero, .appt-wrap { grid-template-columns: 1fr; }
+    .highlights { grid-template-columns: repeat(2, 1fr); }
+    .grid-3 { grid-template-columns: repeat(2, 1fr); }
+    .nav-links { display: none; }
+  }
+  @media (max-width: 600px) {
+    .highlights, .grid-3, .form-row { grid-template-columns: 1fr; }
+    .header-inner { gap: 12px; }
+  }
 </style>
 </head>
-<body data-page="landing">
-<div id="wp-layer"></div>
-<div id="wp-scrim"></div>
+<body>
 
-<section id="landing">
-  <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
-
-  <header class="top-nav">
-    <div class="brand-row" id="wtHomeLogo" title="Web Tok">
-      <img src="/images/logo.png" alt="" width="40" height="40">
-      <span class="logo">Web Tok</span>
-      <span class="wt-mob-badge" style="display:none">WebTok Mobile</span>
-    </div>
-    <nav class="nav-links" aria-label="Quick navigation">
-      <a class="nav-pill" href="/scroll"><span class="ms">play_circle</span>Feed</a>
-      <a class="nav-pill" href="/games"><span class="ms">sports_esports</span>Games</a>
-      <a class="nav-pill" href="/shop"><span class="ms">storefront</span>Shop</a>
-      <a class="nav-pill" href="/developer"><span class="ms">code</span>Studio</a>
-      <a class="nav-pill" href="/messages"><span class="ms">chat</span>DMs</a>
-      <a class="nav-pill" href="/apk/webtok.apk" download="WebTok.apk"><span class="ms">android</span>APK</a>
-      <a class="nav-pill primary" id="signin" href="/login">Sign in</a>
-    </nav>
-  </header>
-
-  <div class="hero">
-    <div class="copy">
-      <div class="eyebrow"><span class="ms fill">auto_awesome</span>Material You Social + Arcade</div>
-      <h1>Short videos.<br><em>Big</em> vibes.</h1>
-      <p class="tag">Scroll the For You feed, play 3D Blockland &amp; arcade games, build your own games with AI or Scratch blocks, earn Tok Coins, and customize everything.</p>
-      <div class="row">
-        <a class="btn primary big" id="start" href="/scroll#fyp"><span class="ms">play_arrow</span>Start scrolling</a>
-        <a class="btn big" href="/games"><span class="ms">sports_esports</span>Play Mini Games</a>
-        <a class="btn big" href="/developer"><span class="ms">code</span>Build a Game</a>
-        <a class="btn tonal big" href="/apk/webtok.apk" download="WebTok.apk"><span class="ms">android</span>Get Android APK</a>
-      </div>
-      <div class="chips">
-        <span><span class="ms">bolt</span>For You Feed</span>
-        <span><span class="ms">view_in_ar</span>3D Blockland</span>
-        <span><span class="ms">toll</span>Tok Coins &amp; Shop</span>
-        <span><span class="ms">chat</span>Friends &amp; DMs</span>
-        <span><span class="ms">palette</span>Material You</span>
-      </div>
-      <div class="home-stats" id="wtHomeStats" aria-label="Community stats">
-        <div class="stat-pill"><span class="ms">group</span><strong id="stTotal">—</strong> users</div>
-        <div class="stat-pill"><span class="live-dot"></span><strong id="stOnline">—</strong> online now</div>
-      </div>
-    </div>
-
-    <div class="art">
-      <div class="phone">
-        <div class="phone-top"><span>For You</span><span>Following</span></div>
-        <span class="ms play">play_arrow</span>
-        <div class="phone-rail">
-          <i class="ms fill">favorite</i>
-          <i class="ms fill">chat_bubble</i>
-          <i class="ms fill">music_note</i>
-        </div>
-        <div class="bars"><i></i><i></i><i></i></div>
-      </div>
-      <div class="fl f1"><span class="ms">favorite</span>Stickers &amp; Banners</div>
-      <div class="fl f2"><span class="ms">sports_esports</span>11+ Mini Games</div>
-      <div class="fl f3"><span class="ms">toll</span>Send Tok Coins</div>
-      <div class="fl f4"><span class="ms">auto_awesome</span>Custom Themes</div>
-    </div>
+<div class="utility-bar">
+  <div class="utility-inner">
+    <span>Linden Panel Medical Associates · 420 Linden Avenue, Suite 210</span>
+    <span>Appointments &amp; Nurse Line: <strong>(555) 234-8910</strong></span>
   </div>
+</div>
 
-  <section class="showcase" aria-label="Everything inside Web Tok">
-    <div class="sec-head">
-      <h2>Everything inside <em>Web Tok</em></h2>
-      <p>More than just a video feed — jump straight into any corner of the app.</p>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </span>
+      <span>
+        Linden Panel
+        <span class="brand-sub">Family &amp; Diagnostic Clinic</span>
+      </span>
+    </a>
+
+    <form class="top-search" id="clinicSearchForm" role="search" aria-label="Search Linden Panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"></circle>
+        <path d="m21 21-4.3-4.3"></path>
+      </svg>
+      <input
+        id="clinicSearchInput"
+        type="search"
+        placeholder="Search services, providers, or lab panels..."
+        autocomplete="off"
+        aria-label="Search services, providers, or lab panels"
+      >
+      <button type="submit">Search</button>
+    </form>
+
+    <nav class="nav-links" aria-label="Primary navigation">
+      <a href="#services">Services</a>
+      <a href="#providers">Providers</a>
+      <a href="#appointments">Appointments</a>
+      <a class="nav-cta" href="#appointments">Patient Portal</a>
+    </nav>
+  </div>
+</header>
+
+<div class="search-results-wrap" id="searchResultsWrap" aria-live="polite">
+  <div class="search-results-card">
+    <div class="search-results-head">
+      <span id="searchResultsTitle">Search Results</span>
+      <button type="button" class="search-close" id="searchResultsClose">Close</button>
+    </div>
+    <div class="search-result-list" id="searchResultsList"></div>
+  </div>
+</div>
+
+<main class="container">
+  <section class="hero">
+    <div>
+      <div class="badge"><span class="badge-dot"></span>Accepting New Patients</div>
+      <h1>Thoughtful primary care &amp; diagnostic medicine.</h1>
+      <p>Linden Panel provides unhurried family medicine, preventive screenings, and on-site diagnostic lab panels for patients of all ages—built around clear answers and continuity of care.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#appointments">Book an Appointment</a>
+        <a class="btn btn-secondary" href="#services">Explore Clinical Services</a>
+      </div>
     </div>
 
-    <div class="bento">
-      <a class="b-card wide accent-a" href="/scroll#fyp">
-        <div class="b-ic"><span class="ms fill">smart_display</span></div>
-        <div class="b-body">
-          <div class="b-tag">Video Feed</div>
-          <h3>For You, Following &amp; Friends</h3>
-          <p>Watch vertical &amp; landscape clips, drop animated Lottie stickers in comments, equip video banners, and search by #hashtags.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
+    <aside class="hero-card" aria-label="Clinic Hours">
+      <h2>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+        </svg>
+        Clinic Hours &amp; Walk-In Lab
+      </h2>
+      <ul class="hours-list">
+        <li><span>Monday – Thursday</span><strong>8:00 AM – 6:00 PM</strong></li>
+        <li><span>Friday</span><strong>8:00 AM – 4:30 PM</strong></li>
+        <li><span>Saturday (Urgent Care)</span><strong>9:00 AM – 1:00 PM</strong></li>
+        <li><span>Sunday</span><strong>Closed (On-Call MD)</strong></li>
+      </ul>
+      <div class="clinic-note">
+        Same-day sick visits and fasting blood draws are available before 10:30 AM daily.
+      </div>
+    </aside>
+  </section>
 
-      <a class="b-card accent-b" href="/games">
-        <div class="b-ic"><span class="ms fill">sports_esports</span></div>
-        <div class="b-body">
-          <div class="b-tag">Arcade</div>
-          <h3>Mini Games &amp; 3D Blockland</h3>
-          <p>Play Blockland, Target Range, Snake, Flappy Tok, 2048, Meteor Dodge, and community-made games.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
-
-      <a class="b-card accent-c" href="/developer">
-        <div class="b-ic"><span class="ms fill">code</span></div>
-        <div class="b-body">
-          <div class="b-tag">Creator Studio</div>
-          <h3>Build &amp; Publish Games</h3>
-          <p>Code in Python Turtle, Scratch Blocks + pixel NPC drawer, HTML/JS, or let the Developer AI build for you.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
-
-      <a class="b-card accent-d" href="/shop">
-        <div class="b-ic"><span class="ms fill">storefront</span></div>
-        <div class="b-body">
-          <div class="b-tag">Economy</div>
-          <h3>Tok Coins &amp; Item Shop</h3>
-          <p>Unlock profile frames, sprites, and video banners — or transfer Tok Coins directly to friends.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
-
-      <a class="b-card accent-e" href="/messages">
-        <div class="b-ic"><span class="ms fill">forum</span></div>
-        <div class="b-body">
-          <div class="b-tag">Social</div>
-          <h3>Messages &amp; Calls</h3>
-          <p>DM friends, start group chats, and stay connected right inside Web Tok.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
-
-      <a class="b-card wide accent-f" href="/profile">
-        <div class="b-ic"><span class="ms fill">palette</span></div>
-        <div class="b-body">
-          <div class="b-tag">Personalize</div>
-          <h3>Material You Themes, Wallpapers &amp; Sounds</h3>
-          <p>Pick any color palette, light or dark mode, custom wallpapers, and discover hidden Easter eggs like the Capri desktop pet.</p>
-        </div>
-        <span class="b-go"><span class="ms">arrow_forward</span></span>
-      </a>
-
-      <a class="b-card wide accent-b" href="/apk/webtok.apk" download="WebTok.apk">
-        <div class="b-ic"><span class="ms fill">android</span></div>
-        <div class="b-body">
-          <div class="b-tag">Android App</div>
-          <h3>Get the Web Tok APK</h3>
-          <p>Install Web Tok directly on your Android phone with full-screen feed playback, uploads, DMs, and voice calls.</p>
-        </div>
-        <span class="b-go"><span class="ms">download</span></span>
-      </a>
+  <section class="highlights" aria-label="Clinic Highlights">
+    <div class="hl-item">
+      <strong>Same-Day Appointments</strong>
+      <span>Reserved slots every morning for urgent symptoms</span>
+    </div>
+    <div class="hl-item">
+      <strong>On-Site Lab Panels</strong>
+      <span>Comprehensive bloodwork with 24–48 hr portal results</span>
+    </div>
+    <div class="hl-item">
+      <strong>Insurance Friendly</strong>
+      <span>Aetna, BlueCross, Cigna, United, and Medicare</span>
+    </div>
+    <div class="hl-item">
+      <strong>Video Telehealth</strong>
+      <span>Follow-ups and prescription reviews from home</span>
     </div>
   </section>
 
-  <section class="quick-strip" aria-label="Quick launch">
-    <span>Quick launch:</span>
-    <a href="/scroll#fyp">For You</a>
-    <a href="/scroll#following">Following</a>
-    <a href="/games">Mini Games</a>
-    <a href="/developer">Developer Studio</a>
-    <a href="/shop">Tok Shop</a>
-    <a href="/sounds">Sounds</a>
-    <a href="/activity">Activity</a>
-    <a href="/messages">Messages</a>
-    <a href="/apk/webtok.apk" download="WebTok.apk">Android APK</a>
+  <section class="block" id="services">
+    <h2 class="sec-title">Clinical Services</h2>
+    <p class="sec-sub">Comprehensive outpatient care under one roof.</p>
+    <div class="grid-3">
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
+        </div>
+        <h3>Primary &amp; Preventive Care</h3>
+        <p>Annual wellness physicals, cancer screenings, cardiovascular risk assessments, and personalized health planning.</p>
+      </article>
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6"/><path d="M10 3v6l-4.5 8.5A2 2 0 0 0 7.2 20h9.6a2 2 0 0 0 1.7-2.5L14 9V3"/></svg>
+        </div>
+        <h3>Diagnostic Lab Panels</h3>
+        <p>Complete metabolic panels, lipid profiles, thyroid function, A1C, vitamin levels, and rapid strep/flu/COVID testing.</p>
+      </article>
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <h3>Pediatric &amp; Family Medicine</h3>
+        <p>School and sports physicals, developmental checkups, adolescent care, and multi-generational family support.</p>
+      </article>
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        </div>
+        <h3>Chronic Care Management</h3>
+        <p>Ongoing management for hypertension, diabetes, asthma, thyroid disorders, and autoimmune conditions.</p>
+      </article>
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 2 4 4"/><path d="m17 7 3-3"/><path d="M19 9 8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5"/><path d="m9 11 4 4"/><path d="m5 19-3 3"/></svg>
+        </div>
+        <h3>Immunizations &amp; Travel</h3>
+        <p>Routine adult and childhood vaccines, seasonal flu shots, and pre-travel health consultations.</p>
+      </article>
+      <article class="card">
+        <div class="card-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg>
+        </div>
+        <h3>Virtual Telehealth Visits</h3>
+        <p>Secure video consultations for medication refills, lab review, minor infections, and mental health check-ins.</p>
+      </article>
+    </div>
   </section>
 
-  <footer class="legal">
-    <span>Web Tok · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></span>
-    <span class="egg-hint">Tip: tap the Web Tok logo 10 times for a surprise</span>
-  </footer>
-</section>
+  <section class="block" id="providers">
+    <h2 class="sec-title">Meet Our Physicians</h2>
+    <p class="sec-sub">Board-certified clinicians dedicated to listening first.</p>
+    <div class="grid-3">
+      <article class="card">
+        <div class="doc-avatar" aria-hidden="true">EV</div>
+        <h3>Dr. Elena Vance, MD</h3>
+        <div class="doc-role">Internal Medicine · Medical Director</div>
+        <p>14 years of experience in preventive medicine, complex diagnostic panels, and adult primary care.</p>
+      </article>
+      <article class="card">
+        <div class="doc-avatar" aria-hidden="true">MT</div>
+        <h3>Dr. Marcus Thorne, MD</h3>
+        <div class="doc-role">Family Medicine</div>
+        <p>Cares for children, adults, and seniors with a focus on sports medicine and metabolic health.</p>
+      </article>
+      <article class="card">
+        <div class="doc-avatar" aria-hidden="true">PN</div>
+        <h3>Dr. Priya Nair, DO</h3>
+        <div class="doc-role">Primary Care &amp; Women's Health</div>
+        <p>Specializes in holistic preventive care, endocrine health, and chronic condition management.</p>
+      </article>
+    </div>
+  </section>
 
-<script src="/config.js"></script>
-<script src="/js/wt-local.js"></script>
-<script src="/js/core.js"></script>
-<script src="/js/theme.js"></script>
-<script src="/js/auth.js"></script>
-<script src="/js/landing.js"></script>
-<script src="/js/pc-look.js"></script>
+  <section class="block" id="appointments">
+    <div class="appt-wrap">
+      <div>
+        <h2 class="sec-title">Request an Appointment</h2>
+        <p class="sec-sub">Submit a scheduling request and our care coordinator will confirm your visit time by phone or email.</p>
+        <p style="font-size:14px;color:var(--muted);">
+          <strong>Address:</strong> 420 Linden Avenue, Suite 210<br>
+          <strong>Phone:</strong> (555) 234-8910<br>
+          <strong>Fax:</strong> (555) 234-8919<br>
+          <strong>Email:</strong> care@lindenpanel.example
+        </p>
+      </div>
+
+      <form class="appt-form" id="apptForm">
+        <div class="form-row">
+          <div class="field">
+            <label for="ptName">Full Name</label>
+            <input id="ptName" type="text" required placeholder="Jane Doe">
+          </div>
+          <div class="field">
+            <label for="ptPhone">Phone Number</label>
+            <input id="ptPhone" type="tel" required placeholder="(555) 019-2834">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="ptType">Visit Type</label>
+            <select id="ptType">
+              <option>New Patient Physical</option>
+              <option>Same-Day Sick Visit</option>
+              <option>Diagnostic Lab Panel</option>
+              <option>Telehealth Consultation</option>
+              <option>Follow-Up Visit</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ptDoc">Preferred Provider</label>
+            <select id="ptDoc">
+              <option>First Available</option>
+              <option>Dr. Elena Vance, MD</option>
+              <option>Dr. Marcus Thorne, MD</option>
+              <option>Dr. Priya Nair, DO</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="ptNotes">Reason for Visit (Optional)</label>
+          <textarea id="ptNotes" rows="2" placeholder="Briefly describe symptoms or questions..."></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Submit Request</button>
+        <div class="appt-success" id="apptSuccess">
+          Thank you. Your appointment request has been received—our front desk will reach out shortly to confirm.
+        </div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <span>&copy; 2026 Linden Panel Medical Associates. All rights reserved.</span>
+    <span>HIPAA Privacy Notice · Patient Rights · Accessibility</span>
+  </div>
+</footer>
+
 <script>
-(function(){
-  const logo = document.getElementById("wtHomeLogo");
-  if (!logo) return;
-  let taps = 0, tmr = 0;
-  logo.addEventListener("click", () => {
-    clearTimeout(tmr);
-    taps++;
-    logo.style.transform = "scale(0.95)";
-    setTimeout(() => logo.style.transform = "", 90);
-    tmr = setTimeout(() => { taps = 0; }, 3500);
-    if (taps >= 10) {
-      taps = 0;
-      if (window.openSecretSettings) window.openSecretSettings();
+(function () {
+  const SECRET_CODE = "8871";
+  const form = document.getElementById("clinicSearchForm");
+  const input = document.getElementById("clinicSearchInput");
+  const resultsWrap = document.getElementById("searchResultsWrap");
+  const resultsTitle = document.getElementById("searchResultsTitle");
+  const resultsList = document.getElementById("searchResultsList");
+  const closeBtn = document.getElementById("searchResultsClose");
+
+  const catalog = [
+    { title: "Primary & Preventive Care", desc: "Annual wellness exams, screenings, and personalized care plans.", href: "#services" },
+    { title: "Diagnostic Lab Panels", desc: "On-site bloodwork, lipid profiles, thyroid, A1C, and rapid testing.", href: "#services" },
+    { title: "Pediatric & Family Medicine", desc: "Checkups, school physicals, and care for every generation.", href: "#services" },
+    { title: "Dr. Elena Vance, MD", desc: "Internal Medicine & Medical Director — accepting new patients.", href: "#providers" },
+    { title: "Dr. Marcus Thorne, MD", desc: "Family Medicine & Sports Health.", href: "#providers" },
+    { title: "Dr. Priya Nair, DO", desc: "Primary Care & Women's Health.", href: "#providers" },
+    { title: "Book an Appointment", desc: "Request a same-day visit, physical, or telehealth consultation.", href: "#appointments" }
+  ];
+
+  function checkSecret(val) {
+    if (String(val || "").trim() === SECRET_CODE) {
+      window.location.href = "/webtok";
+      return true;
     }
-  });
+    return false;
+  }
+
+  if (input) {
+    input.addEventListener("input", () => {
+      checkSecret(input.value);
+    });
+  }
+
+  if (form) {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = (input ? input.value : "").trim();
+      if (checkSecret(q)) return;
+
+      if (!q) {
+        resultsWrap.classList.remove("open");
+        return;
+      }
+
+      const lower = q.toLowerCase();
+      const matches = catalog.filter(
+        item => item.title.toLowerCase().includes(lower) || item.desc.toLowerCase().includes(lower)
+      );
+
+      resultsTitle.textContent = `Search results for "${q}"`;
+      resultsList.innerHTML = "";
+
+      if (matches.length) {
+        for (const m of matches) {
+          const a = document.createElement("a");
+          a.className = "search-result-item";
+          a.href = m.href;
+          a.innerHTML = `<strong>${m.title}</strong><span>${m.desc}</span>`;
+          a.addEventListener("click", () => resultsWrap.classList.remove("open"));
+          resultsList.appendChild(a);
+        }
+      } else {
+        const div = document.createElement("div");
+        div.className = "search-result-item";
+        div.textContent = `No clinic services or providers matched "${q}". Try searching for "lab", "primary care", "telehealth", or a physician's name.`;
+        resultsList.appendChild(div);
+      }
+
+      resultsWrap.classList.add("open");
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => resultsWrap.classList.remove("open"));
+  }
+
+  const apptForm = document.getElementById("apptForm");
+  const apptSuccess = document.getElementById("apptSuccess");
+  if (apptForm && apptSuccess) {
+    apptForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      apptSuccess.style.display = "block";
+      apptForm.reset();
+    });
+  }
 })();
 </script>
 </body>
