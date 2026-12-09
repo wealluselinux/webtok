@@ -215,10 +215,33 @@
     #wtube-back-pill {
       position:fixed; top:14px; left:calc(var(--sbw,0px) + 16px); z-index:45;
       display:none; align-items:center; gap:6px; padding:8px 15px; border-radius:999px;
-      border:0; background:#ff0033; color:#fff; font:inherit; font-size:13px; font-weight:800;
-      cursor:pointer; box-shadow:0 6px 20px rgba(255,0,51,.4);
+      border:0; background:#272727; color:#f1f1f1; font:inherit; font-size:13px; font-weight:700;
+      cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.5);
     }
+    #wtube-back-pill:hover { background:#3a3a3a }
     @media(max-width:800px){ #wtube-back-pill { left:12px } }
+
+    /* YouTube Shorts Viewer Styling (when entering Shorts from WebTube) */
+    body.wtube-shorts { background:#0f0f0f!important }
+    body.wtube-shorts #wp-layer, body.wtube-shorts #wp-scrim,
+    body.wtube-shorts #wt-top-tools, body.wtube-shorts #wt-live-fyp-bar,
+    body.wtube-shorts #bar { display:none!important }
+    body.wtube-shorts .slide { background:#0f0f0f!important }
+    body.wtube-shorts .player { border-radius:16px!important; box-shadow:0 12px 40px rgba(0,0,0,.6)!important }
+    body.wtube-shorts .rail { gap:12px!important }
+    body.wtube-shorts .rail .fab {
+      width:48px!important; height:48px!important; border-radius:50%!important;
+      clip-path:none!important; background:#272727!important; color:#f1f1f1!important;
+      box-shadow:0 4px 14px rgba(0,0,0,.45)!important;
+    }
+    body.wtube-shorts .rail .fab.on { background:#ff0033!important; color:#fff!important }
+    body.wtube-shorts .rail .rail-av { clip-path:none!important; border-radius:10px!important }
+
+    /* Watch Page Right Sidebar Shorts Shelf */
+    .yt-un-shorts { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:6px 0 }
+    .yt-un-short { cursor:pointer; display:flex; flex-direction:column; gap:4px }
+    .yt-un-short-thumb { aspect-ratio:9/16; border-radius:10px; overflow:hidden; background:#1c1c1c }
+    .yt-un-short-thumb video,.yt-un-short-thumb img { width:100%; height:100%; object-fit:cover; display:block }
   `;
   document.head.appendChild(st);
 
@@ -297,6 +320,7 @@
 
   function enterWebTubeShorts(vidId) {
     document.body.classList.remove("wtube-active");
+    document.body.classList.add("wtube-shorts");
     root.classList.remove("open");
     backToWebTubeBtn.style.display = "inline-flex";
     if (vidId) {
@@ -533,9 +557,43 @@
     if (typeof trackView === "function") trackView(v.id);
     const av = cachedAvatars[v.user_id];
     const init = esc((v.username || "U")[0].toUpperCase());
-    const vCheck = v.verified ? '<span class="ms fill" style="font-size:15px;color:#38bdf8;vertical-align:-2px;margin-left:3px">verified</span>' : "";
-    const upNext = cachedVideos.filter(x => x.id !== v.id && isLandscapeVid(x)).slice(0, 14);
+    const vCheck = v.verified ? '<span class="ms fill" style="font-size:15px;color:#aaa;vertical-align:-2px;margin-left:4px">check_circle</span>' : "";
+    const upNext = cachedVideos.filter(x => x.id !== v.id && isLandscapeVid(x)).slice(0, 12);
+    const sideShorts = cachedVideos.filter(x => x.id !== v.id && !isLandscapeVid(x)).slice(0, 3);
     const isSubbed = subscriptions.some(s => s.id === v.user_id);
+
+    // Fetch live view count & creator subscriber count
+    let viewsCount = 0, subCount = 0;
+    try {
+      const [vr, sr] = await Promise.all([
+        fetch("/api/video-views?ids=" + encodeURIComponent(v.id)).then(r => r.json()).catch(() => ({ data: {} })),
+        typeof sb !== "undefined" ? sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", v.user_id) : Promise.resolve({ count: 0 })
+      ]);
+      viewsCount = vr?.data?.[v.id] || 0;
+      subCount = sr?.count || 0;
+    } catch {}
+
+    const renderUpNextCard = u => `
+      <div class="yt-un-card" data-yt-un="${esc(u.id)}">
+        <div class="yt-un-thumb"><video src="${esc(u.src)}#t=0.5" muted playsinline preload="metadata"></video></div>
+        <div style="min-width:0;flex:1">
+          <div class="yt-title" style="font-size:13.5px">${esc(u.name || "Video")}</div>
+          <div class="yt-sub">${esc(u.username || "user")}</div>
+          <div class="yt-sub">${u.likesCount || 0} likes · ${timeAgoShort(u.created_at)}</div>
+        </div>
+      </div>`;
+
+    const sideShortsHtml = sideShorts.length ? `
+      <div class="yt-un-shorts">
+        ${sideShorts.map(s => {
+          const isPhoto = s.media_type === "photo" || (Array.isArray(s.photos) && s.photos.length > 0);
+          const m = isPhoto ? `<img src="${esc(s.src)}" alt="${esc(s.name)}" loading="lazy">` : `<video src="${esc(s.src)}#t=0.3" muted playsinline preload="metadata"></video>`;
+          return `<div class="yt-un-short" data-yt-short="${esc(s.id)}">
+            <div class="yt-un-short-thumb">${m}</div>
+            <div class="yt-title" style="font-size:11.5px">${esc(s.name || "Short")}</div>
+          </div>`;
+        }).join("")}
+      </div>` : "";
 
     const watchHtml = `
       <div class="yt-watch">
@@ -547,10 +605,10 @@
           <div class="yt-w-bar">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
               <a href="/profile?u=${encodeURIComponent(v.username || "")}" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit">
-                <div class="yt-av" style="${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
+                <div class="yt-av" style="width:40px;height:40px;${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
                 <div>
-                  <div style="font-weight:700;font-size:15px">@${esc(v.username || "user")}${vCheck}</div>
-                  <div class="yt-sub">${timeAgoShort(v.created_at)}</div>
+                  <div style="font-weight:700;font-size:15.5px">${esc(v.username || "user")}${vCheck}</div>
+                  <div class="yt-sub">${subCount} subscriber${subCount === 1 ? "" : "s"}</div>
                 </div>
               </a>
               ${(typeof user === "undefined" || !user || user.id !== v.user_id) ? `<button type="button" class="yt-pill-btn ${isSubbed ? "" : "pri"}" id="ytSubBtn">${isSubbed ? "Subscribed" : "Subscribe"}</button>` : ""}
@@ -558,39 +616,38 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="yt-pill-btn ${v.likedByMe ? "pri" : ""}" id="ytLikeBtn"><span class="ms fill" style="font-size:18px">thumb_up</span><span id="ytLikeNum">${v.likesCount || 0}</span></button>
               <button type="button" class="yt-pill-btn" id="ytShareBtn"><span class="ms" style="font-size:18px">share</span>Share</button>
+              <a class="yt-pill-btn" href="/messages" style="text-decoration:none" title="Ask WebTok AI"><span class="ms" style="font-size:18px">auto_awesome</span></a>
             </div>
           </div>
-          ${(v.description || (v.hashtags && v.hashtags.length)) ? `
-            <div class="yt-desc-box">
-              ${v.description ? `<div>${esc(v.description)}</div>` : ""}
-              ${v.hashtags && v.hashtags.length ? `<div style="margin-top:6px;color:#3ea6ff;font-weight:700">${v.hashtags.map(t => "#" + esc(String(t).replace(/^#+/, ""))).join(" ")}</div>` : ""}
-            </div>` : ""}
+          <div class="yt-desc-box">
+            <div style="font-weight:700;margin-bottom:6px">${viewsCount} view${viewsCount === 1 ? "" : "s"} · ${timeAgoShort(v.created_at)} ${v.hashtags && v.hashtags.length ? `<span style="color:#3ea6ff;margin-left:6px">${v.hashtags.map(t => "#" + esc(String(t).replace(/^#+/, ""))).join(" ")}</span>` : ""}</div>
+            <div>${esc(v.description || "No description provided.")}</div>
+          </div>
           <div class="yt-cmts">
-            <b style="font-size:16px"><span id="ytCmtCount">${v.commentsCount || 0}</span> Comments</b>
-            <form id="ytCmtForm" style="display:flex;gap:8px">
-              <input type="text" id="ytCmtIn" placeholder="Add a comment…" maxlength="500" style="flex:1;padding:10px 14px;border-radius:999px;border:1px solid #303030;background:#121212;color:#f1f1f1;font:inherit;outline:0">
+            <b style="font-size:18px"><span id="ytCmtCount">${v.commentsCount || 0}</span> Comments</b>
+            <form id="ytCmtForm" style="display:flex;gap:10px;align-items:center">
+              <div class="yt-av" style="width:36px;height:36px;font-size:13px;${meAvatarUrl ? `background-image:url(${esc(meAvatarUrl)})` : ""}">${meAvatarUrl ? "" : esc(meInitial)}</div>
+              <input type="text" id="ytCmtIn" placeholder="Add a comment…" maxlength="500" style="flex:1;padding:10px 4px;border:0;border-bottom:1px solid #303030;background:transparent;color:#f1f1f1;font:inherit;outline:0">
               <button type="submit" class="yt-pill-btn pri">Comment</button>
             </form>
-            <div id="ytCmtList" style="display:flex;flex-direction:column;gap:12px"><div class="yt-sub">Loading comments…</div></div>
+            <div id="ytCmtList" style="display:flex;flex-direction:column;gap:14px;margin-top:6px"><div class="yt-sub">Loading comments…</div></div>
           </div>
         </div>
 
         <aside style="display:flex;flex-direction:column;gap:10px">
-          <b style="font-size:15px">Up next</b>
-          ${upNext.length ? upNext.map(u => `
-            <div class="yt-un-card" data-yt-un="${esc(u.id)}">
-              <div class="yt-un-thumb"><video src="${esc(u.src)}#t=0.5" muted playsinline preload="metadata"></video></div>
-              <div style="min-width:0;flex:1">
-                <div class="yt-title" style="font-size:13.5px">${esc(u.name || "Video")}</div>
-                <div class="yt-sub">${esc(u.username || "user")}</div>
-                <div class="yt-sub">${u.likesCount || 0} likes · ${timeAgoShort(u.created_at)}</div>
-              </div>
-            </div>`).join("") : '<div class="yt-sub">No other landscape videos yet.</div>'}
+          ${upNext.slice(0, 2).map(renderUpNextCard).join("")}
+          ${sideShortsHtml}
+          ${upNext.slice(2).map(renderUpNextCard).join("")}
+          ${!upNext.length && !sideShorts.length ? '<div class="yt-sub">No other videos yet.</div>' : ""}
         </aside>
       </div>
     `;
     renderShell(watchHtml);
     root.querySelector("#ytMainArea").scrollTop = 0;
+
+    root.querySelectorAll("[data-yt-short]").forEach(el => {
+      el.onclick = () => enterWebTubeShorts(el.dataset.ytShort);
+    });
 
     root.querySelectorAll("[data-yt-un]").forEach(el => {
       el.onclick = () => {
@@ -688,6 +745,7 @@
 
   function openWebTubeHome() {
     pauseMainFeedVideos();
+    document.body.classList.remove("wtube-shorts");
     document.body.classList.add("wtube-active");
     root.classList.add("open");
     backToWebTubeBtn.style.display = "none";
@@ -699,6 +757,7 @@
       openWebTubeHome();
     } else {
       document.body.classList.remove("wtube-active");
+      document.body.classList.remove("wtube-shorts");
       root.classList.remove("open");
       backToWebTubeBtn.style.display = "none";
     }

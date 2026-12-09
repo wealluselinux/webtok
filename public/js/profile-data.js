@@ -419,7 +419,7 @@ async function loadAccountData() {
   $("acct-content").innerHTML = '<div class="empty-box">Loading…</div>';
   try {
     const [postedRes, myLikesRes, myCmtsRes, followingRes, followersRes] = await Promise.all([
-      sb.from("videos").select("id, title, video_url, storage_path, media_type, photos, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
+      sb.from("videos").select("id, title, video_url, storage_path, media_type, photos, orientation, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
       isMe ? sb.from("likes").select("video_id").eq("user_id", targetId) : Promise.resolve({ data: [] }),
       sb.from("comments").select("id, video_id, text, created_at").eq("user_id", targetId).order("created_at", { ascending: false }),
       sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", targetId),
@@ -447,6 +447,7 @@ async function loadAccountData() {
     const posted = postedRows.map(v => ({
       id: v.id, name: v.title, src: v.video_url, storage_path: v.storage_path,
       media_type: v.media_type || "video", photos: Array.isArray(v.photos) ? v.photos : [],
+      orientation: v.orientation || null,
       viewsCount: vCounts[v.id] || 0, likesCount: lCounts[v.id] || 0, commentsCount: cCounts[v.id] || 0
     }));
     const liked = likedIds.map(id => vidMap[id]).filter(Boolean).map(v => ({
