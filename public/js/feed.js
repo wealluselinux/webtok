@@ -447,13 +447,78 @@ function slide(v) {
   return s;
 }
 
+function livePreviewSlide(st) {
+  const s = document.createElement("section");
+  s.className = "slide wt-live-slide";
+  s.dataset.liveId = st.id;
+  s.dataset.mediaType = "live";
+  const vCheck = st.verified ? `<span class="ms fill" title="Verified" style="font-size:15px;color:#38bdf8;vertical-align:middle;margin-left:3px">verified</span>` : "";
+  const init = escapeHtml((st.display_name || st.username || "L")[0].toUpperCase());
+  const avBg = st.avatar_url ? `background-image:url(${escapeHtml(st.avatar_url)})` : "";
+  const prevHtml = st.preview_url
+    ? `<img class="wt-lv-prev-img" src="${escapeHtml(st.preview_url)}" alt="${escapeHtml(st.title || "Live stream")}" style="width:100%;height:100%;object-fit:contain;display:block;background:#000">`
+    : `<div class="wt-lv-prev-fallback" style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at center,#281736 0%,#0b0812 75%);color:#fff">
+         <div style="width:88px;height:88px;border-radius:50%;border:4px solid #e11d48;box-shadow:0 0 0 6px rgba(225,29,72,.28);background:var(--primary) center/cover;${avBg};display:grid;place-items:center;font-size:32px;font-weight:800">${st.avatar_url ? "" : init}</div>
+         <div style="font-size:14px;opacity:.82;font-weight:600">Live Screen Share</div>
+       </div>`;
+
+  s.innerHTML = `<div class="player landscape" style="cursor:pointer;position:relative">
+      <div class="wt-lv-stage" style="width:100%;height:100%;background:#000;position:relative;overflow:hidden">${prevHtml}</div>
+      <div style="position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:999px;background:#e11d48;color:#fff;font-size:12.5px;font-weight:800;letter-spacing:.04em;box-shadow:0 4px 16px rgba(225,29,72,.45)">
+        <span style="width:8px;height:8px;border-radius:50%;background:#fff"></span>
+        <span>LIVE · <span class="wt-lv-vc">${st.viewer_count || 0}</span> watching</span>
+      </div>
+      <div style="position:absolute;top:14px;right:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.68);color:#fff;font-size:12.5px;font-weight:700;backdrop-filter:blur(8px)">
+        <span class="ms" style="font-size:16px">open_in_new</span>Tap to watch Live
+      </div>
+      <div class="cap" style="pointer-events:none">
+        <span class="cap-t">${escapeHtml(st.title || "Live Stream")}</span>
+        <small style="display:inline-flex;align-items:center">@${escapeHtml(st.username || "host")}${vCheck}</small>
+      </div>
+    </div>`;
+
+  const player = s.querySelector(".player");
+  player.onclick = () => { location.href = "/live#s=" + encodeURIComponent(st.id); };
+
+  // Refresh live preview thumbnail & viewer count while this slide is active on FYP
+  let refreshTimer = null;
+  s._liveActivate = () => {
+    clearInterval(refreshTimer);
+    refreshTimer = setInterval(async () => {
+      try {
+        const list = (await (await fetch("/api/live")).json())?.data || [];
+        const cur = list.find(x => x.id === st.id);
+        if (!cur) { clearInterval(refreshTimer); return; }
+        const vc = s.querySelector(".wt-lv-vc");
+        if (vc) vc.textContent = String(cur.viewer_count || 0);
+        if (cur.preview_url) {
+          const stage = s.querySelector(".wt-lv-stage");
+          let img = stage?.querySelector(".wt-lv-prev-img");
+          if (!img && stage) {
+            stage.innerHTML = `<img class="wt-lv-prev-img" alt="${escapeHtml(cur.title || "Live stream")}" style="width:100%;height:100%;object-fit:contain;display:block;background:#000">`;
+            img = stage.querySelector(".wt-lv-prev-img");
+          }
+          if (img) img.src = cur.preview_url;
+        }
+      } catch {}
+    }, 6000);
+  };
+  s._liveDeactivate = () => { clearInterval(refreshTimer); refreshTimer = null; };
+  return s;
+}
+
 async function loadFeed() {
   const feed = $("feed");
   feed.innerHTML = '<div class="empty"><div>Loading…</div></div>';
   try {
-    const vids = await listVideos();
-    if (!vids.length) {
-      const h = location.hash;
+    const h = location.hash;
+    const isFyp = !h || h === "#fyp" || h === "#explore";
+    const wantLive = isFyp && getFeedPrefs().showLiveOnFyp !== false;
+    const [vids, liveList] = await Promise.all([
+      listVideos(),
+      wantLive ? fetch("/api/live").then(r => r.json()).then(j => j?.data || []).catch(() => []) : Promise.resolve([])
+    ]);
+    if (!vids.length && !liveList.length) {
       const msg = h === "#following" ? "You're not following anyone with videos yet.<br>Tap <b>Follow</b> on a video to see them here."
         : h === "#friends" ? "No videos from friends yet.<br>Follow someone and have them follow you back to become friends."
         : h.startsWith("#search=") ? "No results found."
@@ -463,6 +528,11 @@ async function loadFeed() {
     }
     feed.innerHTML = "";
     obs = new IntersectionObserver(es => es.forEach(e => {
+      if (e.target.dataset.mediaType === "live") {
+        if (e.isIntersecting) { if (typeof e.target._liveActivate === "function") e.target._liveActivate(); }
+        else { if (typeof e.target._liveDeactivate === "function") e.target._liveDeactivate(); }
+        return;
+      }
       const v = e.target.querySelector("video");
       const snd = e.target.querySelector(".wt-vid-snd");
       if (e.target.dataset.mediaType === "photo") {
@@ -506,7 +576,29 @@ async function loadFeed() {
       const img = e.target.querySelector(".wt-photo-img");
       if (img && !img.src && img.dataset.src) img.src = img.dataset.src;
     }), { root: feed, rootMargin: "100% 0px 100% 0px" });
-    vids.forEach(v => { const s = slide(v); feed.appendChild(s); obs.observe(s); near.observe(s); });
+
+    // Interleave active live stream previews into the FYP (after 1st video, then every 4th)
+    let liveIdx = 0;
+    const appendLiveIfAny = () => {
+      if (liveIdx < liveList.length) {
+        const ls = livePreviewSlide(liveList[liveIdx++]);
+        feed.appendChild(ls);
+        obs.observe(ls);
+      }
+    };
+    if (!vids.length) {
+      while (liveIdx < liveList.length) appendLiveIfAny();
+    } else {
+      vids.forEach((v, i) => {
+        const s = slide(v);
+        feed.appendChild(s);
+        obs.observe(s);
+        near.observe(s);
+        if (liveIdx < liveList.length && (i === 0 || (i > 0 && i % 4 === 0))) {
+          appendLiveIfAny();
+        }
+      });
+    }
     if (location.hash.startsWith("#v=")) {
       const targetId = decodeURIComponent(location.hash.slice(3));
       const el = feed.querySelector(`[data-vid="${CSS.escape(targetId)}"]`);

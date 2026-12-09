@@ -7,31 +7,60 @@
 <link rel="icon" href="/images/logo.png">
 <link rel="stylesheet" href="/css/base.css">
 <style>
-body{overflow:auto;padding:20px 16px 90px;background:var(--bg);color:var(--text)}
-.lv-wrap{max-width:1160px;margin:0 auto;padding-left:var(--sbw,0px);display:flex;flex-direction:column;gap:18px}
+body{overflow:auto;padding:18px 16px 90px;background:var(--bg);color:var(--text)}
+.lv-wrap{max-width:1240px;margin:0 auto;padding-left:var(--sbw,0px);display:flex;flex-direction:column;gap:16px}
 @media(max-width:800px){.lv-wrap{padding-left:0}}
 .lv-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .lv-top h1{margin:0;font-size:26px;font-weight:800;display:flex;align-items:center;gap:10px}
-.lv-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:9999px;background:#e11d48;color:#fff;font-size:12px;font-weight:800;letter-spacing:.04em}
+.lv-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:9999px;background:#e11d48;color:#fff;font-size:12px;font-weight:800;letter-spacing:.04em}
 .lv-dot{width:8px;height:8px;border-radius:50%;background:#fff;animation:lvPulse 1.2s infinite}
 @keyframes lvPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.8)}}
 .lv-card{background:var(--md-sys-color-surface-container,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;padding:20px;display:flex;flex-direction:column;gap:14px}
-.lv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
-.lv-stream-card{background:var(--md-sys-color-surface-container,var(--card));border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:10px;cursor:pointer;transition:transform .18s,background .18s}
+.lv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.lv-stream-card{background:var(--md-sys-color-surface-container,var(--card));border-radius:24px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .18s,background .18s;border:1px solid var(--md-sys-color-outline-variant,transparent)}
 .lv-stream-card:hover{transform:translateY(-2px);background:var(--md-sys-color-surface-container-high,var(--card))}
-.lv-av{width:46px;height:46px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:800;font-size:17px;background-size:cover;background-position:center;border:3px solid #e11d48;flex-shrink:0}
-/* Active Room Layout */
-.lv-room{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:stretch}
+.lv-card-prev{position:relative;aspect-ratio:16/9;background:#0e0b14;display:grid;place-items:center;overflow:hidden}
+.lv-card-prev img{width:100%;height:100%;object-fit:cover;display:block}
+.lv-card-body{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.lv-av{width:42px;height:42px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:800;font-size:16px;background-size:cover;background-position:center;border:3px solid #e11d48;flex-shrink:0}
+
+/* Active Room: WebTok Video Layout + Side Chat */
+.lv-room{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:stretch}
 @media(max-width:960px){.lv-room{grid-template-columns:1fr}}
-.lv-stage{background:#09070d;border-radius:24px;overflow:hidden;position:relative;aspect-ratio:16/9;display:grid;place-items:center}
+.lv-player-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.lv-stage{background:#09070d;border-radius:28px;overflow:hidden;position:relative;aspect-ratio:16/9;min-height:320px;display:grid;place-items:center;box-shadow:0 12px 36px rgba(0,0,0,.38)}
 .lv-stage video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
-.lv-stage-ov{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
+.lv-stage-ov{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;z-index:4}
 .lv-stage-ov>*{pointer-events:auto}
-.lv-ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
-/* Live Chat Panel (also popped out via Document Picture-in-Picture!) */
-.lv-chat-box{background:var(--md-sys-color-surface-container,var(--card));border-radius:24px;display:flex;flex-direction:column;height:520px;max-height:74dvh;overflow:hidden;position:relative}
-.lv-chat-head{padding:12px 14px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface));display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px}
-.lv-chat-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.lv-stage-wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(9,7,13,.82);color:#e6e0e9;z-index:3;pointer-events:none;font-size:14px;font-weight:600}
+.lv-stage-wait.hidden{display:none}
+.lv-stage-bot{position:absolute;left:0;right:0;bottom:0;padding:28px 16px 14px;background:linear-gradient(to top,rgba(0,0,0,.78),transparent);display:flex;align-items:center;justify-content:space-between;gap:10px;z-index:4;pointer-events:none}
+.lv-stage-bot>*{pointer-events:auto}
+.lv-stage-title{color:#fff;font-weight:800;font-size:16px;text-shadow:0 2px 10px rgba(0,0,0,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-stage-btns{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.lv-icon-pill{border:0;border-radius:999px;background:rgba(24,20,32,.78);color:#fff;padding:7px 12px;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px)}
+.lv-icon-pill:hover{background:rgba(48,40,64,.9)}
+.lv-ctrls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:4px 2px}
+
+/* Fullscreen Corner Chat Overlay (only visible in fullscreen!) */
+.lv-fs-chat{display:none;position:absolute;right:16px;bottom:68px;width:min(360px,86vw);max-height:48vh;background:rgba(18,15,24,.76);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);border-radius:22px;flex-direction:column;overflow:hidden;z-index:6;color:#f3edf7;box-shadow:0 12px 36px rgba(0,0,0,.55)}
+.lv-stage:fullscreen{border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
+.lv-stage:-webkit-full-screen{border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
+.lv-stage:fullscreen .lv-fs-chat:not(.fs-collapsed){display:flex}
+.lv-stage:-webkit-full-screen .lv-fs-chat:not(.fs-collapsed){display:flex}
+.lv-fs-only{display:none!important}
+.lv-stage:fullscreen .lv-fs-only{display:inline-flex!important}
+.lv-stage:-webkit-full-screen .lv-fs-only{display:inline-flex!important}
+.lv-fs-chat-head{padding:9px 12px;display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:700;border-bottom:1px solid rgba(255,255,255,.12)}
+.lv-fs-chat-msgs{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.lv-fs-chat-form{display:flex;gap:6px;padding:8px 10px;border-top:1px solid rgba(255,255,255,.12)}
+.lv-fs-chat-form input{flex:1;min-width:0;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;padding:7px 12px;font:inherit;font-size:13px;outline:0}
+.lv-fs-chat-form input::placeholder{color:rgba(255,255,255,.65)}
+
+/* Live Chat Side Panel (also popped out via Document Picture-in-Picture!) */
+.lv-chat-box{background:var(--md-sys-color-surface-container,var(--card));border:1px solid var(--md-sys-color-outline-variant,transparent);border-radius:28px;display:flex;flex-direction:column;height:560px;max-height:78dvh;overflow:hidden;position:relative}
+.lv-chat-head{padding:13px 16px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface));display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:14px}
+.lv-chat-msgs{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .lv-cm{font-size:13.5px;line-height:1.4;word-break:break-word}
 .lv-cm b{margin-right:6px}
 .lv-cm .host-tag{font-size:10px;font-weight:800;background:#e11d48;color:#fff;padding:1px 6px;border-radius:999px;margin-right:5px}
@@ -44,6 +73,7 @@ body{overflow:auto;padding:20px 16px 90px;background:var(--bg);color:var(--text)
 .lv-stk-pop.hidden{display:none}
 .lv-stk-pop button{aspect-ratio:1;border:0;border-radius:10px;background:var(--surface);cursor:pointer;padding:4px;display:grid;place-items:center}
 .lv-stk-pop button img{width:100%;height:100%;object-fit:contain}
+.lv-ws-pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--surface);color:var(--muted)}
 .hidden{display:none!important}
 </style>
 </head>
@@ -77,26 +107,54 @@ body{overflow:auto;padding:20px 16px 90px;background:var(--bg);color:var(--text)
     </div>
   </section>
 
-  <!-- Active Live Stream Room (Host or Viewer) -->
+  <!-- Active Live Stream Room (WebTok Video Stage + Side Chat + Fullscreen Corner Chat) -->
   <section class="hidden" id="lvRoomSec">
     <div class="lv-room">
-      <div>
-        <div class="lv-stage">
+      <div class="lv-player-col">
+        <div class="lv-stage" id="lvStageWrap">
           <video id="lvVideo" autoplay playsinline muted></video>
+          <div class="lv-stage-wait hidden" id="lvStageWait">
+            <span class="ms" style="font-size:36px;color:#d0bcff">sensors</span>
+            <span id="lvStageWaitTxt">Connecting to live stream…</span>
+          </div>
           <div class="lv-stage-ov">
             <span class="lv-badge"><span class="lv-dot"></span>LIVE · <span id="lvViewers">0</span> watching</span>
-            <span class="lv-badge" id="lvHostTag" style="background:rgba(0,0,0,.65)">@host</span>
+            <span class="lv-badge" id="lvHostTag" style="background:rgba(0,0,0,.68)">@host</span>
+          </div>
+
+          <!-- Corner Chat Pop-up (appears automatically in Fullscreen!) -->
+          <div class="lv-fs-chat" id="lvFsChat">
+            <div class="lv-fs-chat-head">
+              <span>Live Chat · <span id="lvFsViewers">0</span> watching</span>
+              <button type="button" class="lv-icon-pill" id="lvFsChatHideBtn" style="padding:3px 8px;font-size:11px">Hide</button>
+            </div>
+            <div class="lv-fs-chat-msgs" id="lvFsChatMsgs"></div>
+            <form class="lv-fs-chat-form" id="lvFsChatForm">
+              <input type="text" id="lvFsChatIn" placeholder="Chat in fullscreen…" maxlength="400" autocomplete="off">
+              <button type="submit" class="btn primary sm" style="padding:6px 12px">Send</button>
+            </form>
+          </div>
+
+          <div class="lv-stage-bot">
+            <div class="lv-stage-title" id="lvStageTitle">Live Stream</div>
+            <div class="lv-stage-btns">
+              <button type="button" class="lv-icon-pill lv-fs-only" id="lvFsChatToggleBtn"><span class="ms" style="font-size:17px">chat</span>Chat</button>
+              <button type="button" class="lv-icon-pill" id="lvFsBtn" title="Fullscreen with corner chat"><span class="ms" style="font-size:17px">fullscreen</span><span id="lvFsBtnLbl">Fullscreen</span></button>
+            </div>
           </div>
         </div>
+
         <div class="lv-ctrls">
-          <b id="lvRoomTitle" style="font-size:17px;flex:1;min-width:160px">Live Stream</b>
+          <b id="lvRoomTitle" style="font-size:17px;flex:1;min-width:140px">Live Stream</b>
+          <span class="lv-ws-pill" id="lvConnPill">Connected</span>
           <button type="button" class="btn sm tonal" id="lvMuteBtn"><span class="ms" style="font-size:17px">volume_off</span>Unmute</button>
-          <button type="button" class="btn sm primary" id="lvPipBtn" title="Pop out floating Picture-in-Picture chat so you can read chat while doing other things"><span class="ms" style="font-size:17px">picture_in_picture_alt</span>Pop out Chat (PiP)</button>
+          <button type="button" class="btn sm tonal hidden" id="lvReconnectBtn" title="Refresh video feed if black"><span class="ms" style="font-size:17px">refresh</span>Reconnect Video</button>
+          <button type="button" class="btn sm primary" id="lvPipBtn" title="Pop out floating Picture-in-Picture chat"><span class="ms" style="font-size:17px">picture_in_picture_alt</span>Pop out Chat (PiP)</button>
           <button type="button" class="btn sm" id="lvLeaveBtn" style="background:#dc2626;color:#fff">Leave</button>
         </div>
       </div>
 
-      <!-- Chat Dock (can move into Document Picture-in-Picture!) -->
+      <!-- Side Live Chat Dock (moves seamlessly into Document Picture-in-Picture!) -->
       <div id="lvChatSlot">
         <div class="lv-chat-box" id="lvChatBox">
           <div class="lv-chat-head">
