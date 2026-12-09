@@ -99,15 +99,7 @@
   `;
   document.head.appendChild(st);
 
-  /* ---------- Switcher Pill & WebTube Root ---------- */
-  const toggleBtn = document.createElement("button");
-  toggleBtn.id = "wt-look-toggle";
-  toggleBtn.type = "button";
-  toggleBtn.title = "Switch between Classic WebTok and WebTube (YouTube look)";
-  toggleBtn.innerHTML = '<span class="ms" style="color:#e11d48;font-size:19px">smart_display</span><span>WebTube</span>';
-  toggleBtn.onclick = () => setAppLook("webtube");
-  document.body.appendChild(toggleBtn);
-
+  /* ---------- WebTube Back Pill & Root (Look switching lives in Settings → Theme & Layout) ---------- */
   const backToWebTubeBtn = document.createElement("button");
   backToWebTubeBtn.id = "wtube-back-pill";
   backToWebTubeBtn.type = "button";
@@ -194,7 +186,6 @@
     document.body.classList.remove("wtube-active");
     root.classList.remove("open");
     backToWebTubeBtn.style.display = "inline-flex";
-    toggleBtn.style.display = "none";
     if (vidId) {
       const el = document.querySelector(`#feed [data-vid="${CSS.escape(vidId)}"]`);
       if (el) el.scrollIntoView({ behavior: "instant" });
@@ -445,51 +436,15 @@
       document.body.classList.remove("wtube-active");
       root.classList.remove("open");
       backToWebTubeBtn.style.display = "none";
-      toggleBtn.style.display = "inline-flex";
     }
-  }
-
-  /* ---------- First-Visit Look Chooser Modal ---------- */
-  function showLookChooserIfFirstTime() {
-    if (localStorage.getItem("wt_look_picked")) return;
-    const dlg = document.createElement("dialog");
-    dlg.id = "wtLookDlg";
-    dlg.innerHTML = `
-      <h2 style="margin:0 0 6px;font-size:22px;font-weight:800">Choose your WebTok look</h2>
-      <div style="font-size:13.5px;color:var(--muted)">Pick how you want WebTok to look — you can switch anytime in 1 click!</div>
-      <div class="wt-look-cards">
-        <button type="button" class="wt-look-opt" data-pick="webtok">
-          <span class="ms fill" style="font-size:32px;color:var(--primary)">view_carousel</span>
-          <b style="font-size:16px">Classic WebTok</b>
-          <span style="font-size:12.5px;color:var(--muted);line-height:1.4">Vertical TikTok-style swipe feed for all videos &amp; photos.</span>
-        </button>
-        <button type="button" class="wt-look-opt" data-pick="webtube">
-          <span class="ms fill" style="font-size:32px;color:#e11d48">smart_display</span>
-          <b style="font-size:16px">WebTube</b>
-          <span style="font-size:12.5px;color:var(--muted);line-height:1.4">YouTube-style home for landscape videos + WebTube Shorts (WebTok) shelf!</span>
-        </button>
-      </div>
-    `;
-    document.body.appendChild(dlg);
-    dlg.querySelectorAll("[data-pick]").forEach(b => {
-      b.onclick = () => {
-        setAppLook(b.dataset.pick);
-        dlg.close();
-        dlg.remove();
-      };
-    });
-    dlg.showModal();
   }
 
   window.setWebTokLook = setAppLook;
 
   // Boot after feed initializes
   setTimeout(() => {
-    const look = getAppLook();
-    if (look === "webtube" && !location.hash.startsWith("#v=")) {
+    if (getAppLook() === "webtube" && !location.hash.startsWith("#v=")) {
       applyLookMode("webtube");
-    } else {
-      showLookChooserIfFirstTime();
     }
   }, 450);
 })();

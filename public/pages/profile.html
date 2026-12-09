@@ -242,6 +242,58 @@
       <!-- Theme & Layout Section -->
       <section class="st-sec" id="st-sec-theme">
         <div class="st-card">
+          <h3>App Look · Theme Chooser</h3>
+          <p style="font-size:13px;color:var(--muted);margin:-4px 0 12px">Choose how your main feed looks — switch between Classic WebTok and WebTube anytime.</p>
+          <div id="st-look-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
+            <button type="button" class="st-look-btn" data-look="webtok" style="text-align:left;border:2px solid var(--md-sys-color-outline-variant,var(--surface));background:var(--surface);color:var(--text);border-radius:22px;padding:12px;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:10px;transition:border-color .15s,transform .15s">
+              <!-- Tiny Classic WebTok Preview -->
+              <div style="width:100%;height:112px;border-radius:14px;background:#110e17;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:8px">
+                <div style="width:54px;height:96px;border-radius:10px;background:linear-gradient(160deg,#4c1d95,#1e1b4b);position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.15)">
+                  <div style="position:absolute;bottom:6px;left:5px;right:16px;height:4px;border-radius:4px;background:rgba(255,255,255,.85)"></div>
+                  <div style="position:absolute;bottom:13px;left:5px;width:24px;height:3px;border-radius:4px;background:rgba(255,255,255,.5)"></div>
+                  <div style="position:absolute;right:4px;bottom:8px;display:flex;flex-direction:column;gap:4px">
+                    <span style="width:7px;height:7px;border-radius:50%;background:#f43f5e;display:block"></span>
+                    <span style="width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.8);display:block"></span>
+                    <span style="width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.8);display:block"></span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <b style="font-size:14.5px">Classic WebTok</b>
+                <span class="st-look-badge" style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--primary);color:var(--on-primary);display:none">Active</span>
+              </div>
+              <span style="font-size:12px;color:var(--muted);line-height:1.35">Vertical TikTok-style swipe feed for all videos &amp; photos</span>
+            </button>
+
+            <button type="button" class="st-look-btn" data-look="webtube" style="text-align:left;border:2px solid var(--md-sys-color-outline-variant,var(--surface));background:var(--surface);color:var(--text);border-radius:22px;padding:12px;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:10px;transition:border-color .15s,transform .15s">
+              <!-- Tiny WebTube Preview -->
+              <div style="width:100%;height:112px;border-radius:14px;background:#110e17;padding:8px;display:flex;flex-direction:column;gap:6px;overflow:hidden">
+                <div style="display:flex;align-items:center;gap:5px">
+                  <span style="width:14px;height:10px;border-radius:3px;background:#e11d48;display:inline-block"></span>
+                  <span style="flex:1;height:8px;border-radius:999px;background:rgba(255,255,255,.15);display:inline-block"></span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1">
+                  <div style="border-radius:6px;background:linear-gradient(135deg,#9f1239,#3b0764)"></div>
+                  <div style="border-radius:6px;background:linear-gradient(135deg,#1d4ed8,#1e1b4b)"></div>
+                </div>
+                <div style="display:flex;gap:5px;height:24px">
+                  <span style="width:16px;border-radius:4px;background:#e11d48;opacity:.85"></span>
+                  <span style="width:16px;border-radius:4px;background:#7c3aed;opacity:.85"></span>
+                  <span style="width:16px;border-radius:4px;background:#0284c7;opacity:.85"></span>
+                  <span style="width:16px;border-radius:4px;background:#059669;opacity:.85"></span>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                <b style="font-size:14.5px">WebTube</b>
+                <span class="st-look-badge" style="font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:#e11d48;color:#fff;display:none">Active</span>
+              </div>
+              <span style="font-size:12px;color:var(--muted);line-height:1.35">YouTube-style grid for landscape videos + WebTube Shorts</span>
+            </button>
+          </div>
+          <div class="hint" id="st-look-hint" style="margin-top:8px"></div>
+        </div>
+
+        <div class="st-card">
           <h3>Material You Theme</h3>
           <label class="fld">Appearance</label>
           <select id="st-mode">

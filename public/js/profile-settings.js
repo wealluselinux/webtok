@@ -61,6 +61,23 @@ function renderOrderList(containerId, list, labels, key) {
 
 function renderSettings() {
   const t = getTheme();
+  const curLook = t.appLook === "webtube" ? "webtube" : "webtok";
+  document.querySelectorAll(".st-look-btn[data-look]").forEach(btn => {
+    const on = btn.dataset.look === curLook;
+    btn.style.borderColor = on ? (curLook === "webtube" ? "#e11d48" : "var(--primary)") : "var(--md-sys-color-outline-variant,var(--surface))";
+    btn.style.boxShadow = on ? "0 0 0 2px rgba(208,188,255,.25)" : "none";
+    const badge = btn.querySelector(".st-look-badge");
+    if (badge) badge.style.display = on ? "inline-block" : "none";
+    btn.onclick = async () => {
+      await saveTheme({ appLook: btn.dataset.look });
+      try { localStorage.setItem("wt_look_picked", "1"); } catch {}
+      renderSettings();
+      const lh = $("st-look-hint");
+      if (lh) lh.textContent = btn.dataset.look === "webtube"
+        ? "Switched to WebTube! Go to Feed to see your new YouTube-style layout."
+        : "Switched to Classic WebTok! Go to Feed to see the classic swipe layout.";
+    };
+  });
   $("st-mode").value = t.mode || "auto";
   $("st-custom-color").value = t.color || "#6750a4";
   if ($("st-spin-shapes")) $("st-spin-shapes").checked = !!t.spinShapes;
