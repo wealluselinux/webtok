@@ -387,9 +387,21 @@ function initFullUploadUI(targetEl) {
     <div class="up-body">
       <label class="up-drop" for="upFile">
         <b>Choose videos or photos to upload</b>
-        <span>MP4, WebM, MOV, JPG, PNG, WebP, or GIF · Add a sound to photos · Select multiple photos for a slideshow</span>
+        <span>MP4, WebM, MOV, JPG, PNG, WebP, or GIF · Edit videos &amp; photos in our built-in CapCut-style Studio · Add text, transitions &amp; templates</span>
       </label>
       <input type="file" id="upFile" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+
+      <!-- WebTok Studio & Auto-Templates -->
+      <div class="up-tt-stk-card" id="upStudioBox">
+        <div class="up-tt-stk-head">
+          <b style="font-size:15px;display:inline-flex;align-items:center;gap:6px"><span class="ms" style="font-size:20px;color:var(--primary)">movie_edit</span>WebTok Studio &amp; Auto-Templates <span style="font-size:10px;background:var(--primary);color:var(--on-primary);padding:2px 8px;border-radius:999px">PRO FREE</span></b>
+          <button type="button" class="btn primary sm" id="upOpenStudioBtn"><span class="ms" style="font-size:17px">auto_fix_high</span>Open Full Editor</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--muted)">Pick a template below &amp; choose any video or photos — WebTok automatically builds the edit for you (cuts, flips, transitions, text &amp; beats)!</div>
+        <div id="upTplGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:10px"></div>
+        <input type="file" id="upTplFile" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif" multiple hidden>
+      </div>
+
       <div class="up-tt-row">
         <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok (video or photo post), YouTube video, or YouTube Shorts link…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
         <button type="button" class="btn primary" id="upTiktokBtn">Import Post</button>
@@ -711,7 +723,72 @@ function initFullUploadUI(targetEl) {
   $("upTtStkUrl").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); grabTiktokStickers(); } };
   $("upSubmit").onclick = submitBatchUpload;
 
+  // Wire WebTok Studio & Auto-Templates (Sparta Remix 2408 + more)
+  function addExportedToQueue(res) {
+    if (!res || !res.file) return;
+    const url = URL.createObjectURL(res.file);
+    const isPhoto = res.mediaType === "photo";
+    const baseTitle = res.templateName === "sparta_2408"
+      ? "Sparta Remix (2408)"
+      : res.templateName ? res.templateName.replace(/_/g, " ") : (isPhoto ? "Edited Photo" : "Studio Edit");
+    const item = isPhoto
+      ? {
+          mediaType: "photo", file: res.file, photoFiles: [res.file], photoUrls: [url],
+          title: baseTitle, description: "", captions: "", tags: isAutoTagsOn() ? localQuickTags(baseTitle, "") : "",
+          manualTags: false, orientation: res.orientation || "portrait", soundId: "", soundFile: null, soundFileUrl: "",
+          soundMeta: null, isSilent: true, status: "Edited in Studio", url
+        }
+      : {
+          mediaType: "video", file: res.file, title: baseTitle, description: "", captions: "",
+          tags: isAutoTagsOn() ? localQuickTags(baseTitle, "") : "", manualTags: false,
+          orientation: res.orientation || "portrait", soundId: "", soundFile: null, soundFileUrl: "",
+          soundMeta: null, isSilent: false, status: "Edited in Studio", url
+        };
+    upQueue.push(item);
+    renderUpQueue();
+  }
 
+  let pendingTemplateId = null;
+  const tplGrid = $("upTplGrid");
+  const tplFile = $("upTplFile");
+  if (tplGrid && Array.isArray(window.WEBTOK_TEMPLATES)) {
+    window.WEBTOK_TEMPLATES.forEach(tpl => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.style.cssText = "text-align:left;border:1px solid var(--md-sys-color-outline-variant,transparent);background:var(--bg);color:var(--text);border-radius:18px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:5px;font:inherit;transition:transform .15s,border-color .15s";
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;font-size:13px"><span class="ms" style="color:${tpl.color};font-size:19px">${tpl.icon}</span>${escapeHtml(tpl.name)}</span>
+          <span style="font-size:9.5px;font-weight:800;background:${tpl.color};color:#fff;padding:2px 6px;border-radius:999px">${tpl.badge}</span>
+        </div>
+        <span style="font-size:11.5px;color:var(--muted);line-height:1.35">${escapeHtml(tpl.desc)}</span>`;
+      card.onclick = () => {
+        pendingTemplateId = tpl.id;
+        if (tplFile) tplFile.click();
+      };
+      tplGrid.appendChild(card);
+    });
+  }
+  if (tplFile) {
+    tplFile.onchange = e => {
+      const picked = [...(e.target.files || [])];
+      e.target.value = "";
+      if (!picked.length || typeof window.openWebTokStudio !== "function") return;
+      window.openWebTokStudio({
+        initialFiles: picked,
+        initialTemplate: pendingTemplateId,
+        onExport: addExportedToQueue
+      });
+      pendingTemplateId = null;
+    };
+  }
+  const openStudioBtn = $("upOpenStudioBtn");
+  if (openStudioBtn) {
+    openStudioBtn.onclick = () => {
+      if (typeof window.openWebTokStudio !== "function") return;
+      window.openWebTokStudio({ initialFiles: [], onExport: addExportedToQueue });
+    };
+  }
 }
 
 function renderUpQueue() {
@@ -757,6 +834,7 @@ function renderUpQueue() {
           <button type="button" class="up-or ${item.orientation === "portrait" ? "on" : ""}" data-o="portrait">Portrait (9:16)</button>
           <button type="button" class="up-or ${item.orientation === "landscape" ? "on" : ""}" data-o="landscape">Landscape (16:9)</button>
           <button type="button" class="up-or ${item.orientation === "square" ? "on" : ""}" data-o="square">Square (1:1)</button>
+          <button type="button" class="up-or up-edit-studio" style="background:var(--primary);color:var(--on-primary)"><span class="ms" style="font-size:15px">movie_edit</span>${isPhoto ? "Edit / Add Text" : "Edit in Studio"}</button>
         </div>
         ${item.isSilent && !hasAnySound ? `<div class="up-silent-alert"><span>${isPhoto ? "Add a sound or song to play with your photo post!" : `Hey, your video <b>${escapeHtml(item.title || item.file.name)}</b> doesn't have any sound. Would you like to add a sound to it?`}</span><button type="button" class="btn sm primary up-pick-ext">Add Sound</button></div>` : ""}
         ${item.externalSound ? `<div class="up-silent-alert" style="background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.3)"><span>Added sound: <b>${escapeHtml(item.externalSound.title)}</b> — ${escapeHtml(item.externalSound.artist)} (${escapeHtml(item.externalSound.source)})</span><button type="button" class="btn sm up-clr-ext">Remove</button></div>` : ""}
@@ -785,6 +863,38 @@ function renderUpQueue() {
     card.querySelectorAll(".up-or[data-o]").forEach(b => {
       b.onclick = () => { item.orientation = b.dataset.o; renderUpQueue(); };
     });
+    const editStudioBtn = card.querySelector(".up-edit-studio");
+    if (editStudioBtn) {
+      editStudioBtn.onclick = () => {
+        if (typeof window.openWebTokStudio !== "function") return;
+        const initFiles = isPhoto ? (item.photoFiles || [item.file]) : [item.file];
+        window.openWebTokStudio({
+          initialFiles: initFiles.filter(Boolean),
+          singlePhotoMode: isPhoto && initFiles.length === 1,
+          onExport: res => {
+            if (!res || !res.file) return;
+            const newUrl = URL.createObjectURL(res.file);
+            if (res.mediaType === "photo") {
+              item.mediaType = "photo";
+              item.file = res.file;
+              item.photoFiles = [res.file];
+              item.photoUrls = [newUrl];
+              item.url = newUrl;
+            } else {
+              item.mediaType = "video";
+              item.file = res.file;
+              item.photoFiles = null;
+              item.photoUrls = null;
+              item.url = newUrl;
+              item.isSilent = false;
+            }
+            item.orientation = res.orientation || item.orientation;
+            item.status = "Edited in Studio";
+            renderUpQueue();
+          }
+        });
+      };
+    }
     const addPhotosIn = card.querySelector(".up-add-photos");
     if (addPhotosIn) {
       addPhotosIn.onchange = e => {
