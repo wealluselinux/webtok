@@ -1,4 +1,4 @@
-/* WebTube Mode (YouTube-style UI for landscape videos + WebTube Shorts shelf) & Classic WebTok Look Switcher */
+/* WebTube Mode: Full YouTube-style Redesign (Top Bar, Custom Sidebar w/ Subscriptions, You, More from WebTok, Category Chips, Landscape Grid, Shorts Shelf, & Watch Page) */
 (function () {
   if (document.body.dataset.page !== "scroll") return;
 
@@ -32,74 +32,196 @@
     return "just now";
   }
 
-  /* ---------- Inject WebTube & Look Switcher CSS ---------- */
+  /* ---------- Full YouTube-style WebTube CSS ---------- */
   const st = document.createElement("style");
   st.textContent = `
-    #wt-look-toggle{position:fixed;top:14px;left:calc(var(--sbw,0px) + 16px);z-index:26;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:1px solid var(--md-sys-color-outline-variant,transparent);background:var(--md-sys-color-surface-container-high,var(--surface));color:var(--text);font:inherit;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px #0003;transition:transform .15s}
-    #wt-look-toggle:hover{transform:translateY(-1px)}
-    @media(max-width:800px){#wt-look-toggle{left:12px;top:14px}}
-    #wtube-root{position:fixed;inset:0;left:var(--sbw,0px);z-index:22;background:var(--bg);color:var(--text);overflow-y:auto;padding:18px 22px 90px;display:none;flex-direction:column;gap:22px}
-    #wtube-root.open{display:flex}
-    @media(max-width:800px){#wtube-root{left:0;padding:14px 14px 90px}}
-    body.wtube-active #feed,body.wtube-active #vnav,body.wtube-active #wt-top-tools,body.wtube-active #wt-live-fyp-bar,body.wtube-active #bar{display:none!important}
-    body.wtube-active #wt-look-toggle{display:none!important}
+    body.wtube-active #sb,
+    body.wtube-active .sb,
+    body.wtube-active #sb-mob-bar,
+    body.wtube-active #feed,
+    body.wtube-active #vnav,
+    body.wtube-active #wt-top-tools,
+    body.wtube-active #wt-live-fyp-bar,
+    body.wtube-active #bar { display:none!important }
 
-    .wtb-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
-    .wtb-brand{display:inline-flex;align-items:center;gap:8px;font-size:22px;font-weight:900;letter-spacing:-.4px;cursor:pointer}
-    .wtb-logo{width:34px;height:24px;border-radius:8px;background:#e11d48;color:#fff;display:grid;place-items:center}
-    .wtb-srch{flex:1;min-width:200px;max-width:460px;display:flex;align-items:center;gap:8px;background:var(--md-sys-color-surface-container,var(--surface));padding:7px 14px;border-radius:999px}
-    .wtb-srch input{flex:1;min-width:0;border:0;background:transparent;color:var(--text);font:inherit;font-size:14px;outline:0}
-    .wtb-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-    .wtb-sec-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-    .wtb-sec-title h2{margin:0;font-size:18px;font-weight:800;display:inline-flex;align-items:center;gap:8px}
+    #wtube-root {
+      position:fixed; inset:0; z-index:40;
+      background:#0f0f0f; color:#f1f1f1;
+      display:none; flex-direction:column; overflow:hidden;
+      font-family:"Roboto","Google Sans",system-ui,-apple-system,sans-serif;
+    }
+    #wtube-root.open { display:flex }
 
-    /* YouTube 16:9 Grid */
-    .wtb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px}
-    .wtb-card{cursor:pointer;display:flex;flex-direction:column;gap:10px;border-radius:20px;transition:transform .16s}
-    .wtb-card:hover{transform:translateY(-2px)}
-    .wtb-thumb{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#09070d}
-    .wtb-thumb video,.wtb-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-    .wtb-meta{display:flex;gap:10px;align-items:flex-start;padding:0 2px}
-    .wtb-av{width:36px;height:36px;border-radius:50%;background:var(--primary);color:var(--on-primary);background-size:cover;background-position:center;display:grid;place-items:center;font-weight:800;font-size:14px;flex-shrink:0}
-    .wtb-title{font-weight:700;font-size:14.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-    .wtb-sub{font-size:12.5px;color:var(--muted);margin-top:3px}
+    /* Top Header */
+    .yt-top {
+      height:56px; padding:0 16px; display:flex; align-items:center; justify-content:space-between; gap:14px;
+      background:#0f0f0f; border-bottom:1px solid rgba(255,255,255,.08); flex-shrink:0; z-index:10;
+    }
+    .yt-top-l { display:flex; align-items:center; gap:12px; flex-shrink:0 }
+    .yt-ico-btn {
+      width:40px; height:40px; border-radius:50%; border:0; background:transparent; color:#f1f1f1;
+      display:grid; place-items:center; cursor:pointer; transition:background .15s; text-decoration:none;
+    }
+    .yt-ico-btn:hover { background:rgba(255,255,255,.12) }
+    .yt-brand { display:inline-flex; align-items:center; gap:6px; font-size:19px; font-weight:800; letter-spacing:-.5px; cursor:pointer; user-select:none }
+    .yt-logo-box { width:30px; height:21px; border-radius:6px; background:#ff0033; color:#fff; display:grid; place-items:center }
 
-    /* WebTube Shorts Shelf */
-    .wtb-shorts-row{display:flex;gap:14px;overflow-x:auto;padding-bottom:8px}
-    .wtb-short-card{width:168px;flex-shrink:0;cursor:pointer;display:flex;flex-direction:column;gap:7px;transition:transform .16s}
-    .wtb-short-card:hover{transform:translateY(-2px)}
-    .wtb-short-thumb{position:relative;aspect-ratio:9/16;border-radius:18px;overflow:hidden;background:#09070d}
-    .wtb-short-thumb video,.wtb-short-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+    .yt-top-c { flex:1; max-width:600px; display:flex; align-items:center; gap:8px }
+    .yt-srch-wrap {
+      flex:1; display:flex; align-items:center; background:#121212; border:1px solid #303030;
+      border-radius:999px; overflow:hidden; height:40px;
+    }
+    .yt-srch-wrap:focus-within { border-color:#3ea6ff }
+    .yt-srch-wrap input {
+      flex:1; min-width:0; border:0; background:transparent; color:#f1f1f1;
+      padding:0 16px; font:inherit; font-size:14px; outline:0;
+    }
+    .yt-srch-btn {
+      width:54px; height:100%; border:0; border-left:1px solid #303030; background:#222;
+      color:#f1f1f1; cursor:pointer; display:grid; place-items:center;
+    }
+    .yt-srch-btn:hover { background:#303030 }
+    .yt-ask-btn {
+      height:36px; padding:0 14px; border-radius:999px; border:1px solid #303030; background:#222;
+      color:#f1f1f1; font:inherit; font-size:12.5px; font-weight:700; cursor:pointer;
+      display:inline-flex; align-items:center; gap:6px; text-decoration:none; white-space:nowrap;
+    }
+    .yt-ask-btn:hover { background:#303030 }
 
-    /* WebTube Watch Page */
-    .wtb-watch{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
-    @media(max-width:980px){.wtb-watch{grid-template-columns:1fr}}
-    .wtb-player{width:100%;aspect-ratio:16/9;background:#000;border-radius:22px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.35)}
-    .wtb-player video{width:100%;height:100%;object-fit:contain;display:block}
-    .wtb-w-title{font-size:20px;font-weight:800;margin:14px 0 10px;line-height:1.3}
-    .wtb-w-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--md-sys-color-outline-variant,var(--surface))}
-    .wtb-desc-box{background:var(--md-sys-color-surface-container,var(--surface));border-radius:18px;padding:12px 16px;font-size:13.5px;line-height:1.5;margin-top:12px;white-space:pre-wrap}
-    .wtb-cmts{margin-top:18px;display:flex;flex-direction:column;gap:10px}
-    .wtb-cmt-row{background:var(--md-sys-color-surface-container,var(--surface));border-radius:16px;padding:10px 14px;font-size:13.5px}
-    .wtb-upnext{display:flex;flex-direction:column;gap:10px}
-    .wtb-un-card{display:flex;gap:10px;cursor:pointer;padding:6px;border-radius:14px;transition:background .14s}
-    .wtb-un-card:hover{background:var(--md-sys-color-surface-container,var(--surface))}
-    .wtb-un-thumb{width:142px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000;flex-shrink:0}
-    .wtb-un-thumb video,.wtb-un-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+    .yt-top-r { display:flex; align-items:center; gap:8px; flex-shrink:0 }
+    .yt-create-btn {
+      height:36px; padding:0 14px; border-radius:999px; border:0; background:#272727; color:#f1f1f1;
+      font:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
+      display:inline-flex; align-items:center; gap:6px; text-decoration:none;
+    }
+    .yt-create-btn:hover { background:#3a3a3a }
+    .yt-me-av {
+      width:34px; height:34px; border-radius:50%; background:#6750a4; color:#fff;
+      background-size:cover; background-position:center; display:grid; place-items:center;
+      font-weight:800; font-size:14px; text-decoration:none;
+    }
+    @media(max-width:720px){
+      .yt-ask-btn { display:none }
+      .yt-top { padding:0 10px; gap:8px }
+    }
 
-    /* Look Chooser Dialog */
-    #wtLookDlg{border:0;border-radius:30px;padding:26px;width:min(580px,94vw);background:var(--bg);color:var(--text);margin:auto;box-shadow:0 24px 64px rgba(0,0,0,.55)}
-    #wtLookDlg::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(6px)}
-    .wt-look-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
-    @media(max-width:560px){.wt-look-cards{grid-template-columns:1fr}}
-    .wt-look-opt{border:2px solid var(--md-sys-color-outline-variant,var(--surface));background:var(--md-sys-color-surface-container,var(--surface));border-radius:22px;padding:18px;cursor:pointer;text-align:left;color:var(--text);font:inherit;display:flex;flex-direction:column;gap:8px;transition:transform .15s,border-color .15s}
-    .wt-look-opt:hover{transform:translateY(-2px);border-color:var(--primary)}
-    #wtube-back-pill{position:fixed;top:14px;left:calc(var(--sbw,0px) + 16px);z-index:27;display:none;align-items:center;gap:6px;padding:8px 15px;border-radius:999px;border:0;background:#e11d48;color:#fff;font:inherit;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(225,29,72,.4)}
-    @media(max-width:800px){#wtube-back-pill{left:12px}}
+    /* Body Shell: Left YouTube Sidebar + Main Content */
+    .yt-shell { flex:1; display:flex; min-height:0; overflow:hidden }
+    .yt-sb {
+      width:240px; flex-shrink:0; background:#0f0f0f; overflow-y:auto; padding:10px 10px 40px;
+      border-right:1px solid rgba(255,255,255,.06); display:flex; flex-direction:column; gap:2px;
+    }
+    .yt-sb.collapsed { width:72px; padding:10px 6px }
+    .yt-sb.collapsed .yt-sb-lbl,
+    .yt-sb.collapsed .yt-sb-sec,
+    .yt-sb.collapsed .yt-sb-sub-item,
+    .yt-sb.collapsed .yt-sb-more-wrap { display:none }
+    .yt-sb.collapsed .yt-sb-item { justify-content:center; padding:10px 0 }
+    @media(max-width:860px){
+      .yt-sb { position:fixed; top:56px; bottom:0; left:0; z-index:20; box-shadow:8px 0 30px rgba(0,0,0,.7) }
+      .yt-sb.collapsed { display:none }
+    }
+
+    .yt-sb-item {
+      width:100%; border:0; background:transparent; color:#f1f1f1; border-radius:10px;
+      padding:9px 12px; display:flex; align-items:center; gap:16px; cursor:pointer;
+      font:inherit; font-size:13.5px; font-weight:500; text-decoration:none; text-align:left;
+      transition:background .12s;
+    }
+    .yt-sb-item:hover { background:#272727 }
+    .yt-sb-item.on { background:#272727; font-weight:700 }
+    .yt-sb-hr { height:1px; background:rgba(255,255,255,.12); margin:10px 6px }
+    .yt-sb-sec { font-size:14px; font-weight:700; padding:6px 12px 4px; color:#f1f1f1; display:flex; align-items:center; gap:4px }
+    .yt-sub-av {
+      width:24px; height:24px; border-radius:50%; background:#6750a4; color:#fff;
+      background-size:cover; background-position:center; display:grid; place-items:center;
+      font-size:11px; font-weight:800; flex-shrink:0;
+    }
+    .yt-sub-dot { width:5px; height:5px; border-radius:50%; background:#3ea6ff; margin-left:auto; flex-shrink:0 }
+    .yt-sub-live { font-size:9px; font-weight:800; background:#ff0033; color:#fff; padding:1px 5px; border-radius:4px; margin-left:auto; flex-shrink:0 }
+
+    /* Main Scrollable Area */
+    .yt-main { flex:1; min-width:0; overflow-y:auto; padding:12px 24px 80px; display:flex; flex-direction:column; gap:20px }
+    @media(max-width:720px){ .yt-main { padding:10px 12px 80px } }
+
+    /* Category Chips Bar */
+    .yt-chips { display:flex; gap:8px; overflow-x:auto; padding:2px 0 6px; flex-shrink:0 }
+    .yt-chips::-webkit-scrollbar { height:0 }
+    .yt-chip {
+      border:0; border-radius:8px; padding:7px 13px; background:#272727; color:#f1f1f1;
+      font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; transition:background .12s;
+    }
+    .yt-chip:hover { background:#3a3a3a }
+    .yt-chip.on { background:#f1f1f1; color:#0f0f0f }
+
+    /* Video Grid (16:9 YouTube Cards) */
+    .yt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:22px 16px }
+    @media(max-width:680px){ .yt-grid { grid-template-columns:1fr } }
+    .yt-card { cursor:pointer; display:flex; flex-direction:column; gap:10px }
+    .yt-thumb {
+      position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#1c1c1c;
+    }
+    .yt-thumb video,.yt-thumb img { width:100%; height:100%; object-fit:cover; display:block }
+    .yt-dur {
+      position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.82); color:#fff;
+      font-size:11.5px; font-weight:700; padding:2px 6px; border-radius:4px;
+    }
+    .yt-meta { display:flex; gap:12px; align-items:flex-start }
+    .yt-av {
+      width:36px; height:36px; border-radius:50%; background:#6750a4; color:#fff;
+      background-size:cover; background-position:center; display:grid; place-items:center;
+      font-weight:800; font-size:14px; flex-shrink:0;
+    }
+    .yt-title { font-weight:700; font-size:15px; line-height:1.3; color:#f1f1f1; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+    .yt-sub { font-size:12.5px; color:#aaa; margin-top:3px }
+
+    /* Shorts Shelf */
+    .yt-shorts-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px }
+    .yt-shorts-head h2 { margin:0; font-size:19px; font-weight:800; display:inline-flex; align-items:center; gap:8px }
+    .yt-shorts-row { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:14px }
+    @media(max-width:640px){ .yt-shorts-row { grid-template-columns:repeat(2,1fr) } }
+    .yt-short-card { cursor:pointer; display:flex; flex-direction:column; gap:7px }
+    .yt-short-thumb {
+      position:relative; aspect-ratio:9/16; border-radius:12px; overflow:hidden; background:#1c1c1c;
+    }
+    .yt-short-thumb video,.yt-short-thumb img { width:100%; height:100%; object-fit:cover; display:block }
+    .yt-new-tag {
+      position:absolute; top:8px; left:8px; background:rgba(0,0,0,.72); color:#fff;
+      font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:5px;
+    }
+
+    /* Watch Page */
+    .yt-watch { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:24px; align-items:start }
+    @media(max-width:1020px){ .yt-watch { grid-template-columns:1fr } }
+    .yt-player { width:100%; aspect-ratio:16/9; background:#000; border-radius:14px; overflow:hidden }
+    .yt-player video { width:100%; height:100%; object-fit:contain; display:block }
+    .yt-w-title { font-size:20px; font-weight:800; margin:12px 0 10px; line-height:1.3 }
+    .yt-w-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding-bottom:12px }
+    .yt-pill-btn {
+      border:0; border-radius:999px; padding:8px 16px; background:#272727; color:#f1f1f1;
+      font:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
+      display:inline-flex; align-items:center; gap:6px;
+    }
+    .yt-pill-btn:hover { background:#3a3a3a }
+    .yt-pill-btn.pri { background:#f1f1f1; color:#0f0f0f }
+    .yt-desc-box { background:#272727; border-radius:12px; padding:12px 14px; font-size:13.5px; line-height:1.5; white-space:pre-wrap }
+    .yt-cmts { margin-top:18px; display:flex; flex-direction:column; gap:12px }
+    .yt-cmt-row { display:flex; gap:10px; align-items:flex-start; font-size:13.5px }
+    .yt-un-card { display:flex; gap:10px; cursor:pointer; padding:4px; border-radius:10px }
+    .yt-un-card:hover { background:#222 }
+    .yt-un-thumb { width:160px; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:#1c1c1c; flex-shrink:0 }
+    .yt-un-thumb video,.yt-un-thumb img { width:100%; height:100%; object-fit:cover; display:block }
+
+    #wtube-back-pill {
+      position:fixed; top:14px; left:calc(var(--sbw,0px) + 16px); z-index:45;
+      display:none; align-items:center; gap:6px; padding:8px 15px; border-radius:999px;
+      border:0; background:#ff0033; color:#fff; font:inherit; font-size:13px; font-weight:800;
+      cursor:pointer; box-shadow:0 6px 20px rgba(255,0,51,.4);
+    }
+    @media(max-width:800px){ #wtube-back-pill { left:12px } }
   `;
   document.head.appendChild(st);
 
-  /* ---------- WebTube Back Pill & Root (Look switching lives in Settings → Theme & Layout) ---------- */
   const backToWebTubeBtn = document.createElement("button");
   backToWebTubeBtn.id = "wtube-back-pill";
   backToWebTubeBtn.type = "button";
@@ -116,8 +238,15 @@
 
   let cachedVideos = [];
   let cachedAvatars = {};
+  let subscriptions = []; // people current user follows
+  let liveUsers = new Set();
+  let sbCollapsed = window.innerWidth <= 860;
+  let showAllSubs = false;
+  let activeChip = "all"; // "all" | "following" | "liked" | "user:<id>" | "tag:<name>"
   let searchQ = "";
   let watchingVideo = null;
+  let meAvatarUrl = null;
+  let meInitial = "U";
 
   function pauseMainFeedVideos() {
     document.querySelectorAll("#feed video, #feed audio").forEach(el => {
@@ -125,61 +254,45 @@
     });
   }
 
-  async function loadWebTubeData() {
-    if (typeof listVideos !== "function") return [];
-    const all = await listVideos();
-    cachedVideos = Array.isArray(all) ? all : [];
-    const uids = [...new Set(cachedVideos.map(v => v.user_id).filter(Boolean))];
-    if (uids.length && typeof sb !== "undefined") {
-      try {
-        const { data } = await sb.from("profiles").select("id, avatar_url").in("id", uids);
-        cachedAvatars = Object.fromEntries((data || []).map(p => [p.id, p.avatar_url || null]));
-      } catch {}
-    }
-    return cachedVideos;
-  }
-
   function isLandscapeVid(v) {
     return v.orientation === "landscape" && v.media_type !== "photo" && !(Array.isArray(v.photos) && v.photos.length);
   }
 
-  function renderWebTubeHeader() {
-    return `
-      <div class="wtb-head">
-        <div class="wtb-brand" id="wtbHomeBrand">
-          <span class="wtb-logo"><span class="ms" style="font-size:18px">play_arrow</span></span>
-          <span>WebTube</span>
-        </div>
-        <div class="wtb-srch">
-          <span class="ms" style="color:var(--muted);font-size:19px">search</span>
-          <input type="search" id="wtbSearchIn" placeholder="Search WebTube videos &amp; Shorts…" value="${esc(searchQ)}">
-        </div>
-        <div class="wtb-nav">
-          <button type="button" class="btn sm tonal" id="wtbShortsTab"><span class="ms" style="font-size:17px;color:#e11d48">bolt</span>WebTube Shorts</button>
-          <a class="btn sm tonal" href="/upload#import" style="text-decoration:none"><span class="ms" style="font-size:17px">download</span>Import YouTube</a>
-          <a class="btn sm primary" href="/upload#videos" style="text-decoration:none"><span class="ms" style="font-size:17px">upload</span>Upload</a>
-          <button type="button" class="btn sm" id="wtbSwitchClassic" title="Switch back to Classic WebTok"><span class="ms" style="font-size:17px">view_carousel</span>Classic WebTok</button>
-        </div>
-      </div>`;
-  }
+  async function loadWebTubeData() {
+    const [allVids, liveList] = await Promise.all([
+      typeof listVideos === "function" ? listVideos().catch(() => []) : Promise.resolve([]),
+      fetch("/api/live").then(r => r.json()).then(j => j?.data || []).catch(() => [])
+    ]);
+    cachedVideos = Array.isArray(allVids) ? allVids : [];
+    liveUsers = new Set((liveList || []).map(s => String(s.username || "").toLowerCase()));
 
-  function wireHeaderControls() {
-    root.querySelector("#wtbHomeBrand").onclick = () => { watchingVideo = null; searchQ = ""; renderWebTubeHome(); };
-    root.querySelector("#wtbSwitchClassic").onclick = () => setAppLook("webtok");
-    root.querySelector("#wtbShortsTab").onclick = () => enterWebTubeShorts(null);
-    const sin = root.querySelector("#wtbSearchIn");
-    if (sin) {
-      sin.oninput = e => {
-        searchQ = e.target.value;
-        if (!watchingVideo) renderWebTubeHome(true);
-      };
-      sin.onkeydown = e => {
-        if (e.key === "Enter" && watchingVideo) {
-          watchingVideo = null;
-          renderWebTubeHome(true);
+    const uids = [...new Set(cachedVideos.map(v => v.user_id).filter(Boolean))];
+    if (typeof sb !== "undefined") {
+      try {
+        if (uids.length) {
+          const { data } = await sb.from("profiles").select("id, avatar_url").in("id", uids);
+          cachedAvatars = Object.fromEntries((data || []).map(p => [p.id, p.avatar_url || null]));
         }
-      };
+        if (typeof user !== "undefined" && user?.id) {
+          const [myProfRes, folRes] = await Promise.all([
+            sb.from("profiles").select("username, display_name, avatar_url").eq("id", user.id).maybeSingle(),
+            sb.from("follows").select("following_id").eq("follower_id", user.id)
+          ]);
+          if (myProfRes?.data) {
+            meAvatarUrl = myProfRes.data.avatar_url || null;
+            meInitial = (myProfRes.data.display_name || myProfRes.data.username || "U")[0].toUpperCase();
+          }
+          const fids = [...new Set((folRes?.data || []).map(f => f.following_id).filter(Boolean))];
+          if (fids.length) {
+            const { data: subProfs } = await sb.from("profiles").select("id, username, display_name, avatar_url, verified").in("id", fids);
+            subscriptions = subProfs || [];
+          } else {
+            subscriptions = [];
+          }
+        }
+      } catch {}
     }
+    return cachedVideos;
   }
 
   function enterWebTubeShorts(vidId) {
@@ -192,99 +305,226 @@
     }
   }
 
+  function renderShell(mainHtml) {
+    const subsToShow = showAllSubs ? subscriptions : subscriptions.slice(0, 7);
+    const hasMoreSubs = subscriptions.length > 7;
+    const recentUsers = new Set(cachedVideos.slice(0, 25).map(v => v.user_id));
+
+    root.innerHTML = `
+      <header class="yt-top">
+        <div class="yt-top-l">
+          <button type="button" class="yt-ico-btn" id="ytMenuToggle" title="Toggle sidebar"><span class="ms">menu</span></button>
+          <div class="yt-brand" id="ytBrandHome">
+            <span class="yt-logo-box"><span class="ms" style="font-size:18px">play_arrow</span></span>
+            <span>WebTube</span>
+          </div>
+        </div>
+        <div class="yt-top-c">
+          <form class="yt-srch-wrap" id="ytSearchForm">
+            <input type="search" id="ytSearchIn" placeholder="Search WebTube…" value="${esc(searchQ)}">
+            <button type="submit" class="yt-srch-btn" aria-label="Search"><span class="ms">search</span></button>
+          </form>
+          <a class="yt-ask-btn" href="/messages" title="Chat with WebTok AI"><span class="ms" style="font-size:17px">auto_awesome</span>Ask WebTok AI</a>
+        </div>
+        <div class="yt-top-r">
+          <a class="yt-create-btn" href="/upload#videos"><span class="ms" style="font-size:19px">add</span>Create</a>
+          <a class="yt-ico-btn" href="/messages" title="Notifications & Messages"><span class="ms">notifications</span></a>
+          <a class="yt-me-av" href="/profile" title="Your profile & Settings" style="${meAvatarUrl ? `background-image:url(${esc(meAvatarUrl)})` : ""}">${meAvatarUrl ? "" : esc(meInitial)}</a>
+        </div>
+      </header>
+
+      <div class="yt-shell">
+        <aside class="yt-sb ${sbCollapsed ? "collapsed" : ""}" id="ytSidebar">
+          <button type="button" class="yt-sb-item ${!watchingVideo && activeChip === "all" ? "on" : ""}" id="ytNavHome">
+            <span class="ms fill">home</span><span class="yt-sb-lbl">Home</span>
+          </button>
+          <button type="button" class="yt-sb-item" id="ytNavShorts">
+            <span class="ms fill" style="color:#ff0033">bolt</span><span class="yt-sb-lbl">Shorts</span>
+          </button>
+
+          <div class="yt-sb-hr"></div>
+          <div class="yt-sb-sec">Subscriptions <span class="ms" style="font-size:16px">chevron_right</span></div>
+          ${subsToShow.length
+            ? subsToShow.map(sub => {
+                const isLive = liveUsers.has(String(sub.username || "").toLowerCase());
+                const init = esc((sub.display_name || sub.username || "U")[0].toUpperCase());
+                const isSel = activeChip === "user:" + sub.id;
+                return `<button type="button" class="yt-sb-item yt-sb-sub-item ${isSel ? "on" : ""}" data-sub-id="${esc(sub.id)}">
+                  <span class="yt-sub-av" style="${sub.avatar_url ? `background-image:url(${esc(sub.avatar_url)})` : ""}">${sub.avatar_url ? "" : init}</span>
+                  <span class="yt-sb-lbl" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1">${esc(sub.display_name || sub.username)}</span>
+                  ${isLive ? '<span class="yt-sub-live">LIVE</span>' : (recentUsers.has(sub.id) ? '<span class="yt-sub-dot"></span>' : "")}
+                </button>`;
+              }).join("")
+            : '<div class="yt-sb-sub-item" style="font-size:12px;color:#888;padding:6px 12px">Follow creators to see them here</div>'}
+          ${hasMoreSubs ? `<button type="button" class="yt-sb-item yt-sb-sub-item" id="ytToggleSubs"><span class="ms">${showAllSubs ? "expand_less" : "expand_more"}</span><span class="yt-sb-lbl">${showAllSubs ? "Show less" : "Show more"}</span></button>` : ""}
+
+          <div class="yt-sb-hr"></div>
+          <div class="yt-sb-sec">You <span class="ms" style="font-size:16px">chevron_right</span></div>
+          <a class="yt-sb-item" href="/profile"><span class="ms">account_box</span><span class="yt-sb-lbl">Your channel</span></a>
+          <button type="button" class="yt-sb-item ${activeChip === "liked" ? "on" : ""}" id="ytNavLiked"><span class="ms">thumb_up</span><span class="yt-sb-lbl">Liked videos</span></button>
+          <a class="yt-sb-item" href="/messages"><span class="ms">chat_bubble</span><span class="yt-sb-lbl">Messages</span></a>
+          <a class="yt-sb-item" href="/servers"><span class="ms">hub</span><span class="yt-sb-lbl">Servers</span></a>
+          <a class="yt-sb-item" href="/live"><span class="ms" style="color:#ff0033">sensors</span><span class="yt-sb-lbl">Live Streams</span></a>
+
+          <div class="yt-sb-hr"></div>
+          <div class="yt-sb-more-wrap">
+            <div class="yt-sb-sec">More from WebTok</div>
+            <button type="button" class="yt-sb-item" id="ytSwitchNormal"><span class="ms fill" style="color:#d0bcff">view_carousel</span><span class="yt-sb-lbl">Switch to normal WebTok</span></button>
+            <a class="yt-sb-item" href="/webify"><span class="ms" style="color:#34d399">library_music</span><span class="yt-sb-lbl">Webify</span></a>
+            <a class="yt-sb-item" href="/upload#studio"><span class="ms" style="color:#a78bfa">movie_edit</span><span class="yt-sb-lbl">WebTok Studio</span></a>
+            <a class="yt-sb-item" href="/upload#import"><span class="ms" style="color:#38bdf8">download</span><span class="yt-sb-lbl">Import YouTube</span></a>
+            <a class="yt-sb-item" href="/shop"><span class="ms" style="color:#fbbf24">storefront</span><span class="yt-sb-lbl">Shop</span></a>
+            <a class="yt-sb-item" href="/games"><span class="ms" style="color:#f472b6">sports_esports</span><span class="yt-sb-lbl">Games</span></a>
+            <a class="yt-sb-item" href="/sounds"><span class="ms">music_note</span><span class="yt-sb-lbl">Sounds</span></a>
+            <a class="yt-sb-item" href="/profile"><span class="ms">settings</span><span class="yt-sb-lbl">Settings</span></a>
+          </div>
+        </aside>
+
+        <main class="yt-main" id="ytMainArea">${mainHtml}</main>
+      </div>
+    `;
+
+    root.querySelector("#ytMenuToggle").onclick = () => {
+      sbCollapsed = !sbCollapsed;
+      root.querySelector("#ytSidebar")?.classList.toggle("collapsed", sbCollapsed);
+    };
+    root.querySelector("#ytBrandHome").onclick = () => { watchingVideo = null; activeChip = "all"; searchQ = ""; renderWebTubeHome(true); };
+    root.querySelector("#ytNavHome").onclick = () => { watchingVideo = null; activeChip = "all"; renderWebTubeHome(true); };
+    root.querySelector("#ytNavShorts").onclick = () => enterWebTubeShorts(null);
+    root.querySelector("#ytNavLiked").onclick = () => { watchingVideo = null; activeChip = "liked"; renderWebTubeHome(true); };
+    root.querySelector("#ytSwitchNormal").onclick = () => setAppLook("webtok");
+    root.querySelector("#ytToggleSubs")?.addEventListener("click", () => { showAllSubs = !showAllSubs; renderWebTubeHome(true); });
+    root.querySelectorAll("[data-sub-id]").forEach(b => {
+      b.onclick = () => {
+        watchingVideo = null;
+        activeChip = "user:" + b.dataset.subId;
+        renderWebTubeHome(true);
+      };
+    });
+    const sForm = root.querySelector("#ytSearchForm");
+    const sIn = root.querySelector("#ytSearchIn");
+    if (sForm && sIn) {
+      sForm.onsubmit = e => { e.preventDefault(); searchQ = sIn.value; watchingVideo = null; renderWebTubeHome(true); };
+      sIn.oninput = e => { searchQ = e.target.value; if (!watchingVideo) renderWebTubeHome(true); };
+    }
+  }
+
   function renderWebTubeHome(skipFetch = false) {
     watchingVideo = null;
-    const renderBody = () => {
-      const q = searchQ.trim().toLowerCase();
-      const filtered = q
-        ? cachedVideos.filter(v => `${v.name || ""} ${v.username || ""} ${v.description || ""} ${(v.hashtags || []).join(" ")}`.toLowerCase().includes(q))
-        : cachedVideos;
+    const paint = () => {
+      // Build dynamic top hashtag chips from real WebTok videos
+      const tagFreq = {};
+      cachedVideos.forEach(v => (v.hashtags || []).forEach(t => {
+        const clean = String(t || "").replace(/^#+/, "").trim();
+        if (clean.length >= 2) tagFreq[clean] = (tagFreq[clean] || 0) + 1;
+      }));
+      const topTags = Object.entries(tagFreq).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]);
 
-      const landscapeVids = filtered.filter(isLandscapeVid);
-      const shortsVids = filtered.filter(v => !isLandscapeVid(v));
+      const subIdSet = new Set(subscriptions.map(s => s.id));
+      let list = cachedVideos;
+      if (activeChip === "following") list = list.filter(v => subIdSet.has(v.user_id));
+      else if (activeChip === "liked") list = list.filter(v => v.likedByMe);
+      else if (activeChip.startsWith("user:")) {
+        const tid = activeChip.slice(5);
+        list = list.filter(v => v.user_id === tid);
+      } else if (activeChip.startsWith("tag:")) {
+        const tg = activeChip.slice(4).toLowerCase();
+        list = list.filter(v => (v.hashtags || []).some(h => String(h).replace(/^#+/, "").toLowerCase() === tg));
+      }
+
+      const q = searchQ.trim().toLowerCase();
+      if (q) {
+        list = list.filter(v => `${v.name || ""} ${v.username || ""} ${v.description || ""} ${(v.hashtags || []).join(" ")}`.toLowerCase().includes(q));
+      }
+
+      const landscapeVids = list.filter(isLandscapeVid);
+      const shortsVids = list.filter(v => !isLandscapeVid(v));
+
+      const chipsHtml = `
+        <div class="yt-chips">
+          <button type="button" class="yt-chip ${activeChip === "all" ? "on" : ""}" data-chip="all">All</button>
+          <button type="button" class="yt-chip ${activeChip === "following" ? "on" : ""}" data-chip="following">Subscriptions</button>
+          <button type="button" class="yt-chip ${activeChip === "liked" ? "on" : ""}" data-chip="liked">Liked</button>
+          ${topTags.map(t => `<button type="button" class="yt-chip ${activeChip === "tag:" + t ? "on" : ""}" data-chip="tag:${esc(t)}">${esc(t.charAt(0).toUpperCase() + t.slice(1))}</button>`).join("")}
+        </div>`;
 
       const landHtml = landscapeVids.length
-        ? `<div class="wtb-grid">${landscapeVids.map(v => {
+        ? `<div class="yt-grid">${landscapeVids.map(v => {
             const av = cachedAvatars[v.user_id];
             const init = esc((v.username || "U")[0].toUpperCase());
             const vCheck = v.verified ? '<span class="ms fill" style="font-size:14px;color:#38bdf8;vertical-align:-2px;margin-left:3px">verified</span>' : "";
             return `
-              <article class="wtb-card" data-wtb-vid="${esc(v.id)}">
-                <div class="wtb-thumb">
+              <article class="yt-card" data-yt-vid="${esc(v.id)}">
+                <div class="yt-thumb">
                   <video src="${esc(v.src)}#t=0.5" muted playsinline preload="metadata"></video>
                 </div>
-                <div class="wtb-meta">
-                  <div class="wtb-av" style="${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
+                <div class="yt-meta">
+                  <div class="yt-av" style="${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
                   <div style="min-width:0;flex:1">
-                    <div class="wtb-title">${esc(v.name || "Untitled Video")}</div>
-                    <div class="wtb-sub">@${esc(v.username || "user")}${vCheck} · ${v.likesCount || 0} likes · ${timeAgoShort(v.created_at)}</div>
+                    <div class="yt-title">${esc(v.name || "Untitled Video")}</div>
+                    <div class="yt-sub">${esc(v.username || "user")}${vCheck}</div>
+                    <div class="yt-sub">${v.likesCount || 0} likes · ${timeAgoShort(v.created_at)}</div>
                   </div>
                 </div>
               </article>`;
           }).join("")}</div>`
-        : `<div style="background:var(--md-sys-color-surface-container,var(--surface));border-radius:22px;padding:24px;text-align:center;color:var(--muted)">
-             <b style="color:var(--text);display:block;margin-bottom:6px">No landscape videos found yet</b>
-             <span>Upload a Landscape (16:9) video or import any YouTube video to fill your WebTube home!</span>
-             <div style="margin-top:12px"><a class="btn primary sm" href="/upload#import" style="text-decoration:none">Import a YouTube Video</a></div>
+        : `<div style="background:#1c1c1c;border-radius:16px;padding:24px;text-align:center;color:#aaa">
+             <b style="color:#fff;display:block;margin-bottom:6px">No landscape videos here yet</b>
+             <span>Upload a Landscape (16:9) video or import a YouTube video to fill your WebTube Home!</span>
+             <div style="margin-top:12px"><a class="yt-create-btn" href="/upload#import" style="background:#ff0033;color:#fff">Import YouTube Video</a></div>
            </div>`;
 
       const shortsHtml = shortsVids.length
         ? `<section>
-             <div class="wtb-sec-title">
-               <h2><span class="ms fill" style="color:#e11d48">bolt</span>WebTube Shorts <span style="font-size:12px;font-weight:600;color:var(--muted)">(WebTok)</span></h2>
-               <button type="button" class="btn sm tonal" id="wtbOpenAllShorts">Open Shorts Feed →</button>
+             <div class="yt-shorts-head">
+               <h2><span class="ms fill" style="color:#ff0033;font-size:24px">bolt</span>Shorts</h2>
+               <button type="button" class="yt-pill-btn" id="ytOpenAllShorts">Open Shorts Feed</button>
              </div>
-             <div class="wtb-shorts-row">
-               ${shortsVids.slice(0, 20).map(v => {
+             <div class="yt-shorts-row">
+               ${shortsVids.slice(0, 12).map((v, idx) => {
                  const isPhoto = v.media_type === "photo" || (Array.isArray(v.photos) && v.photos.length > 0);
                  const media = isPhoto
                    ? `<img src="${esc(v.src)}" alt="${esc(v.name)}" loading="lazy">`
                    : `<video src="${esc(v.src)}#t=0.3" muted playsinline preload="metadata"></video>`;
                  return `
-                   <article class="wtb-short-card" data-wtb-short="${esc(v.id)}">
-                     <div class="wtb-short-thumb">${media}</div>
-                     <div class="wtb-title" style="font-size:13px">${esc(v.name || "Short")}</div>
-                     <div class="wtb-sub">@${esc(v.username || "user")} · ${v.likesCount || 0} likes</div>
+                   <article class="yt-short-card" data-yt-short="${esc(v.id)}">
+                     <div class="yt-short-thumb">
+                       ${media}
+                       ${idx < 5 ? '<span class="yt-new-tag">New</span>' : ""}
+                     </div>
+                     <div class="yt-title" style="font-size:13.5px">${esc(v.name || "Short")}</div>
+                     <div class="yt-sub">${v.likesCount || 0} likes</div>
                    </article>`;
                }).join("")}
              </div>
            </section>`
         : "";
 
-      root.innerHTML = `
-        ${renderWebTubeHeader()}
-        <section>
-          <div class="wtb-sec-title">
-            <h2><span class="ms fill" style="color:#e11d48">smart_display</span>WebTube Videos</h2>
-            <span style="font-size:12.5px;color:var(--muted)">${landscapeVids.length} landscape video${landscapeVids.length === 1 ? "" : "s"}</span>
-          </div>
-          ${landHtml}
-        </section>
-        ${shortsHtml}
-      `;
-      wireHeaderControls();
+      renderShell(`${chipsHtml}${landHtml}${shortsHtml}`);
 
-      root.querySelector("#wtbOpenAllShorts")?.addEventListener("click", () => enterWebTubeShorts(null));
-      root.querySelectorAll("[data-wtb-vid]").forEach(card => {
+      root.querySelectorAll("[data-chip]").forEach(b => {
+        b.onclick = () => { activeChip = b.dataset.chip; renderWebTubeHome(true); };
+      });
+      root.querySelector("#ytOpenAllShorts")?.addEventListener("click", () => enterWebTubeShorts(null));
+      root.querySelectorAll("[data-yt-vid]").forEach(card => {
         const vid = card.querySelector("video");
         card.onmouseenter = () => { if (vid) vid.play().catch(() => {}); };
         card.onmouseleave = () => { if (vid) { vid.pause(); vid.currentTime = 0.5; } };
         card.onclick = () => {
-          const found = cachedVideos.find(x => x.id === card.dataset.wtbVid);
+          const found = cachedVideos.find(x => x.id === card.dataset.ytVid);
           if (found) renderWebTubeWatch(found);
         };
       });
-      root.querySelectorAll("[data-wtb-short]").forEach(card => {
-        card.onclick = () => enterWebTubeShorts(card.dataset.wtbShort);
+      root.querySelectorAll("[data-yt-short]").forEach(card => {
+        card.onclick = () => enterWebTubeShorts(card.dataset.ytShort);
       });
     };
 
     if (skipFetch && cachedVideos.length) {
-      renderBody();
+      paint();
     } else {
-      root.innerHTML = `${renderWebTubeHeader()}<div style="padding:32px;text-align:center;color:var(--muted)">Loading WebTube…</div>`;
-      wireHeaderControls();
-      loadWebTubeData().then(renderBody);
+      renderShell('<div style="padding:40px;text-align:center;color:#aaa">Loading WebTube…</div>');
+      loadWebTubeData().then(paint);
     }
   }
 
@@ -294,72 +534,90 @@
     const av = cachedAvatars[v.user_id];
     const init = esc((v.username || "U")[0].toUpperCase());
     const vCheck = v.verified ? '<span class="ms fill" style="font-size:15px;color:#38bdf8;vertical-align:-2px;margin-left:3px">verified</span>' : "";
-    const upNext = cachedVideos.filter(x => x.id !== v.id && isLandscapeVid(x)).slice(0, 12);
+    const upNext = cachedVideos.filter(x => x.id !== v.id && isLandscapeVid(x)).slice(0, 14);
+    const isSubbed = subscriptions.some(s => s.id === v.user_id);
 
-    root.innerHTML = `
-      ${renderWebTubeHeader()}
-      <div style="margin-bottom:-8px">
-        <button type="button" class="btn sm tonal" id="wtbBackHome"><span class="ms" style="font-size:17px">arrow_back</span>Back to WebTube Home</button>
-      </div>
-      <div class="wtb-watch">
+    const watchHtml = `
+      <div class="yt-watch">
         <div>
-          <div class="wtb-player">
-            <video id="wtbWatchVid" src="${esc(v.src)}" controls autoplay playsinline></video>
+          <div class="yt-player">
+            <video id="ytWatchVid" src="${esc(v.src)}" controls autoplay playsinline></video>
           </div>
-          <h1 class="wtb-w-title">${esc(v.name || "Untitled Video")}</h1>
-          <div class="wtb-w-bar">
-            <a href="/profile?u=${encodeURIComponent(v.username || "")}" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit">
-              <div class="wtb-av" style="${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
-              <div>
-                <div style="font-weight:800;font-size:14.5px">@${esc(v.username || "user")}${vCheck}</div>
-                <div class="wtb-sub">${timeAgoShort(v.created_at)}</div>
-              </div>
-            </a>
+          <h1 class="yt-w-title">${esc(v.name || "Untitled Video")}</h1>
+          <div class="yt-w-bar">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <a href="/profile?u=${encodeURIComponent(v.username || "")}" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit">
+                <div class="yt-av" style="${av ? `background-image:url(${esc(av)})` : ""}">${av ? "" : init}</div>
+                <div>
+                  <div style="font-weight:700;font-size:15px">@${esc(v.username || "user")}${vCheck}</div>
+                  <div class="yt-sub">${timeAgoShort(v.created_at)}</div>
+                </div>
+              </a>
+              ${(typeof user === "undefined" || !user || user.id !== v.user_id) ? `<button type="button" class="yt-pill-btn ${isSubbed ? "" : "pri"}" id="ytSubBtn">${isSubbed ? "Subscribed" : "Subscribe"}</button>` : ""}
+            </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn sm ${v.likedByMe ? "primary" : "tonal"}" id="wtbLikeBtn"><span class="ms fill" style="font-size:17px">favorite</span><span id="wtbLikeNum">${v.likesCount || 0}</span></button>
-              <button type="button" class="btn sm tonal" id="wtbShareBtn"><span class="ms" style="font-size:17px">share</span>Share</button>
+              <button type="button" class="yt-pill-btn ${v.likedByMe ? "pri" : ""}" id="ytLikeBtn"><span class="ms fill" style="font-size:18px">thumb_up</span><span id="ytLikeNum">${v.likesCount || 0}</span></button>
+              <button type="button" class="yt-pill-btn" id="ytShareBtn"><span class="ms" style="font-size:18px">share</span>Share</button>
             </div>
           </div>
           ${(v.description || (v.hashtags && v.hashtags.length)) ? `
-            <div class="wtb-desc-box">
+            <div class="yt-desc-box">
               ${v.description ? `<div>${esc(v.description)}</div>` : ""}
-              ${v.hashtags && v.hashtags.length ? `<div style="margin-top:6px;color:var(--primary);font-weight:700">${v.hashtags.map(t => "#" + esc(String(t).replace(/^#+/, ""))).join(" ")}</div>` : ""}
+              ${v.hashtags && v.hashtags.length ? `<div style="margin-top:6px;color:#3ea6ff;font-weight:700">${v.hashtags.map(t => "#" + esc(String(t).replace(/^#+/, ""))).join(" ")}</div>` : ""}
             </div>` : ""}
-          <div class="wtb-cmts">
-            <b style="font-size:16px">Comments (<span id="wtbCmtCount">${v.commentsCount || 0}</span>)</b>
-            <form id="wtbCmtForm" style="display:flex;gap:8px">
-              <input type="text" id="wtbCmtIn" placeholder="Add a comment…" maxlength="500" style="flex:1;padding:10px 14px;border-radius:999px;border:0;background:var(--md-sys-color-surface-container,var(--surface));color:var(--text);font:inherit;outline:0">
-              <button type="submit" class="btn primary sm">Comment</button>
+          <div class="yt-cmts">
+            <b style="font-size:16px"><span id="ytCmtCount">${v.commentsCount || 0}</span> Comments</b>
+            <form id="ytCmtForm" style="display:flex;gap:8px">
+              <input type="text" id="ytCmtIn" placeholder="Add a comment…" maxlength="500" style="flex:1;padding:10px 14px;border-radius:999px;border:1px solid #303030;background:#121212;color:#f1f1f1;font:inherit;outline:0">
+              <button type="submit" class="yt-pill-btn pri">Comment</button>
             </form>
-            <div id="wtbCmtList" style="display:flex;flex-direction:column;gap:8px"><div class="wtb-sub">Loading comments…</div></div>
+            <div id="ytCmtList" style="display:flex;flex-direction:column;gap:12px"><div class="yt-sub">Loading comments…</div></div>
           </div>
         </div>
 
-        <aside class="wtb-upnext">
-          <b style="font-size:15px">Up Next</b>
+        <aside style="display:flex;flex-direction:column;gap:10px">
+          <b style="font-size:15px">Up next</b>
           ${upNext.length ? upNext.map(u => `
-            <div class="wtb-un-card" data-wtb-un="${esc(u.id)}">
-              <div class="wtb-un-thumb"><video src="${esc(u.src)}#t=0.5" muted playsinline preload="metadata"></video></div>
+            <div class="yt-un-card" data-yt-un="${esc(u.id)}">
+              <div class="yt-un-thumb"><video src="${esc(u.src)}#t=0.5" muted playsinline preload="metadata"></video></div>
               <div style="min-width:0;flex:1">
-                <div class="wtb-title" style="font-size:13px">${esc(u.name || "Video")}</div>
-                <div class="wtb-sub">@${esc(u.username || "user")} · ${u.likesCount || 0} likes</div>
+                <div class="yt-title" style="font-size:13.5px">${esc(u.name || "Video")}</div>
+                <div class="yt-sub">${esc(u.username || "user")}</div>
+                <div class="yt-sub">${u.likesCount || 0} likes · ${timeAgoShort(u.created_at)}</div>
               </div>
-            </div>`).join("") : '<div class="wtb-sub">No other landscape videos yet.</div>'}
+            </div>`).join("") : '<div class="yt-sub">No other landscape videos yet.</div>'}
         </aside>
       </div>
     `;
-    wireHeaderControls();
-    root.scrollTop = 0;
+    renderShell(watchHtml);
+    root.querySelector("#ytMainArea").scrollTop = 0;
 
-    root.querySelector("#wtbBackHome").onclick = () => renderWebTubeHome(true);
-    root.querySelectorAll("[data-wtb-un]").forEach(el => {
+    root.querySelectorAll("[data-yt-un]").forEach(el => {
       el.onclick = () => {
-        const nextV = cachedVideos.find(x => x.id === el.dataset.wtbUn);
+        const nextV = cachedVideos.find(x => x.id === el.dataset.ytUn);
         if (nextV) renderWebTubeWatch(nextV);
       };
     });
 
-    root.querySelector("#wtbLikeBtn").onclick = () => {
+    const subBtn = root.querySelector("#ytSubBtn");
+    if (subBtn) {
+      subBtn.onclick = () => {
+        if (typeof requireLogin !== "function") return;
+        requireLogin(async () => {
+          const currently = subscriptions.some(s => s.id === v.user_id);
+          if (currently) {
+            await sb.from("follows").delete().eq("follower_id", user.id).eq("following_id", v.user_id);
+            subscriptions = subscriptions.filter(s => s.id !== v.user_id);
+          } else {
+            await sb.from("follows").insert({ follower_id: user.id, following_id: v.user_id });
+            subscriptions.push({ id: v.user_id, username: v.username, display_name: v.username, avatar_url: cachedAvatars[v.user_id] || null });
+          }
+          renderWebTubeWatch(v);
+        });
+      };
+    }
+
+    root.querySelector("#ytLikeBtn").onclick = () => {
       if (typeof requireLogin !== "function") return;
       requireLogin(async () => {
         if (v.likedByMe) {
@@ -371,43 +629,50 @@
           if (error) return;
           v.likedByMe = true; v.likesCount = (v.likesCount || 0) + 1;
         }
-        const lb = root.querySelector("#wtbLikeBtn");
-        lb.className = "btn sm " + (v.likedByMe ? "primary" : "tonal");
-        root.querySelector("#wtbLikeNum").textContent = String(v.likesCount);
+        const lb = root.querySelector("#ytLikeBtn");
+        lb.className = "yt-pill-btn " + (v.likedByMe ? "pri" : "");
+        root.querySelector("#ytLikeNum").textContent = String(v.likesCount);
       });
     };
 
-    root.querySelector("#wtbShareBtn").onclick = () => {
+    root.querySelector("#ytShareBtn").onclick = () => {
       const shareUrl = `${location.origin}/scroll#v=${encodeURIComponent(v.id)}`;
       if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
       if (typeof wtAlert === "function") wtAlert({ title: "Link copied!", message: shareUrl });
     };
 
     async function loadWatchComments() {
-      const box = root.querySelector("#wtbCmtList");
+      const box = root.querySelector("#ytCmtList");
       if (!box || typeof sb === "undefined") return;
       try {
         const { data: rows } = await sb.from("comments").select("id, user_id, text, created_at").eq("video_id", v.id).order("created_at", { ascending: false }).limit(50);
         const list = rows || [];
-        root.querySelector("#wtbCmtCount").textContent = String(list.length);
-        if (!list.length) { box.innerHTML = '<div class="wtb-sub">No comments yet. Be the first!</div>'; return; }
+        root.querySelector("#ytCmtCount").textContent = String(list.length);
+        if (!list.length) { box.innerHTML = '<div class="yt-sub">No comments yet. Be the first!</div>'; return; }
         const uids = [...new Set(list.map(c => c.user_id))];
-        const { data: profs } = await sb.from("profiles").select("id, username, display_name").in("id", uids);
+        const { data: profs } = await sb.from("profiles").select("id, username, display_name, avatar_url").in("id", uids);
         const pmap = Object.fromEntries((profs || []).map(p => [p.id, p]));
         box.innerHTML = list.map(c => {
           const p = pmap[c.user_id] || {};
+          const ci = esc((p.username || "U")[0].toUpperCase());
           const bodyHtml = typeof commentBody === "function" ? commentBody(c.text) : `<div>${esc(c.text)}</div>`;
-          return `<div class="wtb-cmt-row"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">@${esc(p.username || "user")} <span style="color:var(--muted);font-weight:500">· ${timeAgoShort(c.created_at)}</span></div>${bodyHtml}</div>`;
+          return `<div class="yt-cmt-row">
+            <div class="yt-av" style="width:32px;height:32px;font-size:12px;${p.avatar_url ? `background-image:url(${esc(p.avatar_url)})` : ""}">${p.avatar_url ? "" : ci}</div>
+            <div style="min-width:0;flex:1">
+              <div style="font-weight:700;font-size:12.5px;margin-bottom:3px">@${esc(p.username || "user")} <span style="color:#aaa;font-weight:500">${timeAgoShort(c.created_at)}</span></div>
+              ${bodyHtml}
+            </div>
+          </div>`;
         }).join("");
       } catch {
-        box.innerHTML = '<div class="wtb-sub">Could not load comments.</div>';
+        box.innerHTML = '<div class="yt-sub">Could not load comments.</div>';
       }
     }
     loadWatchComments();
 
-    root.querySelector("#wtbCmtForm").onsubmit = e => {
+    root.querySelector("#ytCmtForm").onsubmit = e => {
       e.preventDefault();
-      const inp = root.querySelector("#wtbCmtIn");
+      const inp = root.querySelector("#ytCmtIn");
       const tx = (inp.value || "").trim();
       if (!tx || typeof requireLogin !== "function") return;
       requireLogin(async () => {
@@ -441,7 +706,6 @@
 
   window.setWebTokLook = setAppLook;
 
-  // Boot after feed initializes
   setTimeout(() => {
     if (getAppLook() === "webtube" && !location.hash.startsWith("#v=")) {
       applyLookMode("webtube");
