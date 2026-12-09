@@ -224,6 +224,7 @@ mobDrawer.innerHTML=`
   <div class="sb-mob-sec">Create</div>
   <a class="mob-it" href="/upload#videos"><span class="ms">videocam</span>Upload Videos</a>
   <a class="mob-it" href="/upload#images"><span class="ms">photo_library</span>Upload Images</a>
+  <a class="mob-it" href="/upload#studio"><span class="ms" style="color:var(--primary)">movie_edit</span>Video Editor &amp; Templates</a>
   <a class="mob-it" href="/live"><span class="ms" style="color:#f43f5e">sensors</span>Go Live</a>
   <a class="mob-it" href="/upload#import"><span class="ms">download</span>Import (TikTok &amp; Stickers)</a>
   <div class="sb-mob-sec">Social &amp; Apps</div>
@@ -534,6 +535,10 @@ function openSideDrawer(kind, anchorEl){
         <span class="sbd-ico"><span class="ms fill">photo_library</span></span>
         <span class="sbd-txt"><b>Images</b><small>Upload photos or slideshows with sound</small></span>
       </a>
+      <a class="sbd-action" href="/upload#studio">
+        <span class="sbd-ico"><span class="ms fill">movie_edit</span></span>
+        <span class="sbd-txt"><b>Video Editor &amp; Templates</b><small>CapCut-style editor, text on photos &amp; Sparta Remix</small></span>
+      </a>
       <a class="sbd-action" href="/live">
         <span class="sbd-ico live"><span class="ms fill">sensors</span></span>
         <span class="sbd-txt"><b>Live</b><small>Start or watch screen-share live streams</small></span>
@@ -695,6 +700,7 @@ if (page === "upload") {
     const fileEl = document.getElementById("upFile");
     const ttRow = document.querySelector("#uploadPageMount .up-tt-row");
     const stkCard = document.querySelector("#uploadPageMount .up-tt-stk-card");
+    const studioBox = document.getElementById("upStudioBox");
     if (!body || !dropEl || !fileEl || document.getElementById("upModeBar")) return false;
 
     const st = document.createElement("style");
@@ -712,6 +718,7 @@ if (page === "upload") {
     bar.innerHTML = `
       <a class="up-mode-pill" data-mode="videos" href="#videos"><span class="ms" style="font-size:18px">videocam</span>Videos</a>
       <a class="up-mode-pill" data-mode="images" href="#images"><span class="ms" style="font-size:18px">photo_library</span>Images</a>
+      <a class="up-mode-pill" data-mode="studio" href="#studio"><span class="ms" style="font-size:18px">movie_edit</span>Studio Editor</a>
       <a class="up-mode-pill" data-mode="import" href="#import"><span class="ms" style="font-size:18px">download</span>Import</a>
       <a class="up-mode-pill" href="/live"><span class="ms" style="font-size:18px;color:#f43f5e">sensors</span>Live</a>
     `;
@@ -719,29 +726,38 @@ if (page === "upload") {
 
     const applyMode = () => {
       const h = (location.hash || "").toLowerCase();
-      const mode = h === "#images" ? "images" : h === "#import" ? "import" : "videos";
+      const mode = h === "#images" ? "images" : h === "#import" ? "import" : h === "#studio" ? "studio" : "videos";
       bar.querySelectorAll(".up-mode-pill[data-mode]").forEach(a => a.classList.toggle("act", a.dataset.mode === mode));
       const dropB = dropEl.querySelector("b");
       const dropSpan = dropEl.querySelector("span");
-      if (mode === "images") {
+      if (mode === "studio") {
+        if (titleEl) titleEl.textContent = "WebTok Studio & Templates";
+        dropEl.style.display = "none";
+        if (studioBox) studioBox.style.display = "";
+        if (ttRow) ttRow.style.display = "none";
+        if (stkCard) stkCard.style.display = "none";
+      } else if (mode === "images") {
         if (titleEl) titleEl.textContent = "Upload images";
         fileEl.accept = "image/jpeg,image/png,image/webp,image/gif";
         if (dropB) dropB.textContent = "Choose images to upload";
-        if (dropSpan) dropSpan.textContent = "JPG, PNG, WebP, or GIF · Select multiple photos for a slideshow · Add a sound";
+        if (dropSpan) dropSpan.textContent = "JPG, PNG, WebP, or GIF · Select multiple photos · Edit & add text in Studio";
         dropEl.style.display = "";
+        if (studioBox) studioBox.style.display = "";
         if (ttRow) ttRow.style.display = "none";
         if (stkCard) stkCard.style.display = "none";
       } else if (mode === "import") {
         if (titleEl) titleEl.textContent = "Import from TikTok & Stickers";
         dropEl.style.display = "none";
+        if (studioBox) studioBox.style.display = "none";
         if (ttRow) ttRow.style.display = "";
         if (stkCard) stkCard.style.display = "";
       } else {
         if (titleEl) titleEl.textContent = "Upload videos";
         fileEl.accept = "video/mp4,video/webm,video/quicktime";
         if (dropB) dropB.textContent = "Choose videos to upload";
-        if (dropSpan) dropSpan.textContent = "MP4, WebM, or MOV · Pick multiple videos at once · Add sounds & captions";
+        if (dropSpan) dropSpan.textContent = "MP4, WebM, or MOV · Edit in Studio · Add transitions, text, sounds & templates";
         dropEl.style.display = "";
+        if (studioBox) studioBox.style.display = "";
         if (ttRow) ttRow.style.display = "none";
         if (stkCard) stkCard.style.display = "none";
       }

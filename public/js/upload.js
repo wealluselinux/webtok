@@ -353,7 +353,7 @@ function initFullUploadUI(targetEl) {
     .up-snd-link{font-size:12px;font-weight:700;color:var(--primary);text-decoration:none;white-space:nowrap}
     .up-snd-link:hover{text-decoration:underline}
     .up-tt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);padding:12px 16px;border-radius:var(--r-xl)}
-    .up-tt-stk-card{background:var(--card);padding:14px 16px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:10px}
+    .up-tt-stk-card,.up-studio-card{background:var(--card);padding:14px 16px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:10px}
     .up-tt-stk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
     .up-tt-stk-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
     .up-tt-stk-log{background:var(--bg);border-radius:16px;padding:10px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;max-height:150px;overflow-y:auto;white-space:pre-wrap;color:var(--text)}
@@ -392,7 +392,7 @@ function initFullUploadUI(targetEl) {
       <input type="file" id="upFile" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif" multiple hidden>
 
       <!-- WebTok Studio & Auto-Templates -->
-      <div class="up-tt-stk-card" id="upStudioBox">
+      <div class="up-studio-card" id="upStudioBox">
         <div class="up-tt-stk-head">
           <b style="font-size:15px;display:inline-flex;align-items:center;gap:6px"><span class="ms" style="font-size:20px;color:var(--primary)">movie_edit</span>WebTok Studio &amp; Auto-Templates <span style="font-size:10px;background:var(--primary);color:var(--on-primary);padding:2px 8px;border-radius:999px">PRO FREE</span></b>
           <button type="button" class="btn primary sm" id="upOpenStudioBtn"><span class="ms" style="font-size:17px">auto_fix_high</span>Open Full Editor</button>
