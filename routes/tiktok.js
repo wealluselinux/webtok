@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { isGDriveEnabled, uploadToGDrive } = require("./gdrive-storage");
 
 module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, needAdmin, safeArr }) {
   const TT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -708,12 +709,16 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
             const rawCaption = String(info.description || info.title || "").trim();
             const hashtags = [...new Set((rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5);
             const title = rawCaption.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`;
+            const vidId = String(info.id || crypto.randomUUID());
             out.push({
-              vid: String(info.id || crypto.randomUUID()),
+              vid: vidId,
               title,
               description: rawCaption.slice(0, 300),
               hashtags: hashtags.length ? hashtags : ["#tiktok", "#webtok"],
               playUrl,
+              webpageUrl: info.webpage_url || `https://www.tiktok.com/@${clean}/video/${vidId}`,
+              httpHeaders: info.http_headers || null,
+              orientation: (Number(info.width || 0) > Number(info.height || 0) * 1.15) ? "landscape" : "portrait",
               mediaType: "video",
               images: []
             });
@@ -841,6 +846,52 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     } catch {}
   }
 
+  async function downloadViaYtDlpBuffer(webpageUrl) {
+    const { execFile } = require("child_process");
+    return new Promise(resolve => {
+      execFile("yt-dlp", [
+        "--no-warnings", "--no-playlist",
+        "-f", "best[ext=mp4][vcodec!=none][acodec!=none]/best[ext=mp4]/best",
+        "-o", "-",
+        webpageUrl
+      ], { encoding: "buffer", timeout: 90000, maxBuffer: 150 * 1024 * 1024 }, (err, stdout) => {
+        if (err || !stdout || !stdout.length) return resolve(null);
+        resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout));
+      });
+    });
+  }
+
+  async function mirrorTikTokVideoToGDrive(vidObj, userId) {
+    if (!isGDriveEnabled()) return { videoUrl: vidObj.playUrl, storagePath: null };
+    let buf = null;
+    // 1. Try direct fetch with yt-dlp's exact signed headers first (fast)
+    if (vidObj.playUrl && /^https?:\/\//i.test(vidObj.playUrl)) {
+      try {
+        const r = await fetch(vidObj.playUrl, {
+          redirect: "follow",
+          headers: vidObj.httpHeaders || { "User-Agent": TT_UA, "Referer": "https://www.tiktok.com/" },
+          signal: AbortSignal.timeout(45000)
+        });
+        if (r.ok) {
+          const ct = String(r.headers.get("content-type") || "").toLowerCase();
+          if (!ct.includes("text/html")) {
+            const b = Buffer.from(await r.arrayBuffer());
+            if (b.length > 4096) buf = b;
+          }
+        }
+      } catch {}
+    }
+    // 2. Fallback to yt-dlp streaming to stdout (handles cookies/signatures reliably)
+    if (!buf && vidObj.webpageUrl) {
+      buf = await downloadViaYtDlpBuffer(vidObj.webpageUrl);
+    }
+    if (!buf || buf.length < 4096) {
+      throw new Error("Could not download video bytes from TikTok CDN.");
+    }
+    const fileId = await uploadToGDrive(buf, `tiktok-${vidObj.vid || crypto.randomUUID()}.mp4`, "video/mp4", buf.length, userId);
+    return { videoUrl: `/api/media/gdrive/${fileId}`, storagePath: `gdrive:${fileId}` };
+  }
+
   async function runOneTikTokSchedule(sch) {
     await ensure();
     if (isNightQuietHours(Number(sch.night_start_hour ?? 22), Number(sch.night_end_hour ?? 7), Number(sch.tz_offset_min ?? 300))) {
@@ -868,15 +919,29 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     const id = crypto.randomUUID(), ts = nowIso();
     const tags = nextVid.hashtags.length ? nextVid.hashtags : ["#tiktok", "#webtok"];
     const isPhoto = nextVid.mediaType === "photo" && Array.isArray(nextVid.images) && nextVid.images.length > 0;
+    let finalVideoUrl = nextVid.playUrl;
+    let finalStoragePath = null;
+    if (!isPhoto) {
+      try {
+        const mirrored = await mirrorTikTokVideoToGDrive(nextVid, sch.user_id);
+        finalVideoUrl = mirrored.videoUrl;
+        finalStoragePath = mirrored.storagePath;
+      } catch (e) {
+        const errMsg = `Download/mirror failed for "${nextVid.title}": ${e.message}`;
+        await db.execute({ sql: "UPDATE tiktok_auto_schedules SET last_status = ?, last_run_at = ? WHERE id = ?", args: [errMsg.slice(0, 200), ts, sch.id] });
+        await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "error", errMsg);
+        return { error: errMsg };
+      }
+    }
     try {
       await db.execute({
-        sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        args: [id, sch.user_id, nextVid.title, nextVid.description || null, nextVid.playUrl, "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? nextVid.images : []), ts]
+        sql: "INSERT INTO videos (id, user_id, title, description, video_url, storage_path, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        args: [id, sch.user_id, nextVid.title, nextVid.description || null, finalVideoUrl, finalStoragePath, nextVid.orientation || "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? nextVid.images : []), ts]
       });
     } catch {
       await db.execute({
         sql: "INSERT INTO videos (id, user_id, title, video_url, hashtags, created_at) VALUES (?,?,?,?,?,?)",
-        args: [id, sch.user_id, nextVid.title, nextVid.playUrl, JSON.stringify(tags), ts]
+        args: [id, sch.user_id, nextVid.title, finalVideoUrl, JSON.stringify(tags), ts]
       });
     }
     if (isPhoto && nextVid.audioUrl && /^https?:\/\//i.test(nextVid.audioUrl)) {
@@ -991,15 +1056,27 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       const id = crypto.randomUUID(), ts = nowIso();
       const tags = (Array.isArray(v.hashtags) && v.hashtags.length) ? v.hashtags : ["#tiktok", "#webtok"];
       const isPhoto = v.mediaType === "photo" && Array.isArray(v.images) && v.images.length > 0;
+      let finalVideoUrl = v.playUrl;
+      let finalStoragePath = null;
+      if (!isPhoto) {
+        try {
+          const mirrored = await mirrorTikTokVideoToGDrive(v, uid);
+          finalVideoUrl = mirrored.videoUrl;
+          finalStoragePath = mirrored.storagePath;
+        } catch {
+          skipped++;
+          continue;
+        }
+      }
       try {
         await db.execute({
-          sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-          args: [id, uid, v.title || "TikTok Video", v.description || null, v.playUrl, "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? v.images : []), ts]
+          sql: "INSERT INTO videos (id, user_id, title, description, video_url, storage_path, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+          args: [id, uid, v.title || "TikTok Video", v.description || null, finalVideoUrl, finalStoragePath, v.orientation || "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? v.images : []), ts]
         });
       } catch {
         await db.execute({
           sql: "INSERT INTO videos (id, user_id, title, video_url, hashtags, created_at) VALUES (?,?,?,?,?,?)",
-          args: [id, uid, v.title || "TikTok Video", v.playUrl, JSON.stringify(tags), ts]
+          args: [id, uid, v.title || "TikTok Video", finalVideoUrl, JSON.stringify(tags), ts]
         });
       }
       if (isPhoto && v.audioUrl && /^https?:\/\//i.test(v.audioUrl)) {
