@@ -687,10 +687,52 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     }).filter(x => x.vid && /^https?:\/\//i.test(x.playUrl));
   }
 
+  async function fetchTikTokProfileViaYtDlp(clean, maxCount = 12) {
+    const { execFile } = require("child_process");
+    return new Promise(resolve => {
+      const url = `https://www.tiktok.com/@${clean}`;
+      execFile("yt-dlp", [
+        "--no-warnings", "--ignore-errors", "--dump-json",
+        "--playlist-end", String(Math.max(1, Math.min(20, maxCount))),
+        url
+      ], { timeout: 35000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+        if (!stdout) return resolve({ videos: [], err: err ? (err.code === "ENOENT" ? "yt-dlp not installed" : err.message) : "empty" });
+        const out = [];
+        for (const line of stdout.split(/\r?\n/)) {
+          const s = line.trim();
+          if (!s.startsWith("{")) continue;
+          try {
+            const info = JSON.parse(s);
+            const playUrl = info.url || (Array.isArray(info.formats) && info.formats.filter(f => f.url && /mp4/i.test(f.ext || "")).pop()?.url) || "";
+            if (!playUrl || !/^https?:\/\//i.test(playUrl)) continue;
+            const rawCaption = String(info.description || info.title || "").trim();
+            const hashtags = [...new Set((rawCaption.match(/#[a-zA-Z0-9_]{1,30}/g) || []).map(t => t.toLowerCase()))].slice(0, 5);
+            const title = rawCaption.replace(/#[a-zA-Z0-9_]+/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || `@${clean} TikTok`;
+            out.push({
+              vid: String(info.id || crypto.randomUUID()),
+              title,
+              description: rawCaption.slice(0, 300),
+              hashtags: hashtags.length ? hashtags : ["#tiktok", "#webtok"],
+              playUrl,
+              mediaType: "video",
+              images: []
+            });
+          } catch {}
+        }
+        resolve({ videos: out, err: out.length ? "" : (err?.message || "0 playable entries") });
+      });
+    });
+  }
+
   async function fetchTikTokProfileVideos(username) {
     const clean = String(username || "").replace(/^@+/, "").trim();
     if (!clean) return { videos: [], sourceInfo: "empty username" };
     const notes = [];
+
+    // 0. Try local yt-dlp first (most reliable on self-hosted Linux Mint!)
+    const ytdlp = await fetchTikTokProfileViaYtDlp(clean, 12);
+    if (ytdlp.videos.length) return { videos: ytdlp.videos, sourceInfo: "yt-dlp" };
+    if (ytdlp.err) notes.push(`yt-dlp: ${ytdlp.err}`);
 
     try {
       const r = await fetch("https://www.tikwm.com/api/user/posts", {
