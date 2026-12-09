@@ -483,6 +483,7 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     tiktokImportCache.set(importId, {
       playUrl: result.playUrl,
       headers: result.headers,
+      isYouTube: true,
       uid,
       expiresAt: now + 5 * 60 * 1000
     });
@@ -499,28 +500,98 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     };
   }));
 
+  async function downloadMediaBuffer(url, headers, isYouTube, signal) {
+    const MAX_BYTES = 100 * 1024 * 1024;
+    const baseHeaders = { ...(headers || { "User-Agent": TT_UA }) };
+
+    // YouTube throttles/cuts un-ranged requests; fetch in 2 MB Range chunks just like YouTube's player
+    if (isYouTube || /googlevideo\.com/i.test(url)) {
+      const CHUNK = 2 * 1024 * 1024;
+      const parts = [];
+      let offset = 0;
+      let total = null;
+      let contentType = "video/mp4";
+      while (offset < MAX_BYTES) {
+        const end = total !== null ? Math.min(offset + CHUNK - 1, total - 1) : offset + CHUNK - 1;
+        if (total !== null && offset >= total) break;
+        const r = await fetch(url, {
+          signal,
+          redirect: "follow",
+          headers: { ...baseHeaders, Range: `bytes=${offset}-${end}` }
+        });
+        if (r.status === 416) break;
+        if (!r.ok && r.status !== 206) {
+          if (parts.length > 0) break;
+          throw new HttpError(502, `Could not download video (${r.status}).`);
+        }
+        if (offset === 0 && r.headers.get("content-type")) {
+          contentType = r.headers.get("content-type");
+        }
+        const cr = r.headers.get("content-range") || "";
+        const cm = /\/(\d+)$/.exec(cr);
+        if (cm) {
+          total = Number(cm[1]);
+          if (total > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+        }
+        const ab = await r.arrayBuffer();
+        const chunkBuf = Buffer.from(ab);
+        if (!chunkBuf.length) break;
+        parts.push(chunkBuf);
+        offset += chunkBuf.length;
+        // If server ignored Range and returned full 200 response, stop after first read
+        if (r.status === 200) break;
+        if (total !== null && offset >= total) break;
+      }
+      const full = Buffer.concat(parts);
+      if (!full.length) throw new HttpError(502, "Downloaded video was empty.");
+      if (full.length > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+      return { buf: full, contentType };
+    }
+
+    const vr = await fetch(url, { signal, redirect: "follow", headers: baseHeaders });
+    if (!vr.ok) throw new HttpError(502, `Could not download video (${vr.status}).`);
+    const len = Number(vr.headers.get("content-length") || 0);
+    if (len > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+    const parts = [];
+    let received = 0;
+    const reader = vr.body?.getReader ? vr.body.getReader() : null;
+    if (reader) {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) {
+            received += value.byteLength;
+            if (received > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+            parts.push(Buffer.from(value));
+          }
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        // If upstream closed early after sending valid data, keep what arrived if substantial
+        if (!parts.length) throw err;
+      }
+    } else {
+      parts.push(Buffer.from(await vr.arrayBuffer()));
+    }
+    const buf = Buffer.concat(parts);
+    if (!buf.length) throw new HttpError(502, "Downloaded video was empty.");
+    return { buf, contentType: vr.headers.get("content-type") || "video/mp4" };
+  }
+
   app.get("/api/videos/import-tiktok/:id/file", async (req, res) => {
     try {
       const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
       const entry = tiktokImportCache.get(String(req.params.id || ""));
       if (!entry || entry.uid !== uid || entry.expiresAt <= Date.now()) {
-        return res.status(404).json({ error: { message: "Import expired. Paste the TikTok link again." } });
+        return res.status(404).json({ error: { message: "Import expired. Paste the link again." } });
       }
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), 60000);
+      const timer = setTimeout(() => ac.abort(), 120000);
       try {
-        const vr = await fetch(entry.playUrl, {
-          signal: ac.signal,
-          redirect: "follow",
-          headers: entry.headers || { "User-Agent": TT_UA }
-        });
-        if (!vr.ok) return res.status(502).json({ error: { message: `Could not download TikTok video (${vr.status}).` } });
-        const len = Number(vr.headers.get("content-length") || 0);
-        if (len > 100 * 1024 * 1024) return res.status(413).json({ error: { message: "TikTok video exceeds 100 MB limit." } });
-        const buf = Buffer.from(await vr.arrayBuffer());
-        if (buf.length > 100 * 1024 * 1024) return res.status(413).json({ error: { message: "TikTok video exceeds 100 MB limit." } });
+        const { buf, contentType } = await downloadMediaBuffer(entry.playUrl, entry.headers, !!entry.isYouTube, ac.signal);
         tiktokImportCache.delete(req.params.id);
-        res.setHeader("Content-Type", vr.headers.get("content-type") || "video/mp4");
+        res.setHeader("Content-Type", contentType || "video/mp4");
         res.setHeader("Cache-Control", "no-store");
         res.send(buf);
       } finally {
