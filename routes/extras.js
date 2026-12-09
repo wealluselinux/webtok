@@ -950,5 +950,6 @@ module.exports = function mount({ app, server, db, run, wrap, uidFrom, HttpError
   require("./tiktok")({ app, db, run, wrap, uidFrom, HttpError, limit, nowIso, ensure, needAdmin, safeArr });
   require("./servers")({ app, server, db, run, wrap, uidFrom, HttpError, limit, nowIso, SECRET, R2_PUBLIC_URL });
   require("./live")({ app, server, run, wrap, SECRET });
+  require("./dev-panel")({ app, run, wrap, nowIso });
 
 };
