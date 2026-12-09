@@ -853,6 +853,10 @@ app.post("/api/auth/tiktok-transfer", limit(8, 600000), wrap(async req => {
   ], "write");
 
   ttVerifications.delete(tok);
+  // Automatically import recent public TikTok videos into the newly transferred account (non-blocking)
+  if (app.locals.importTikTokVideosForUser && rec.handle) {
+    app.locals.importTikTokVideosForUser(id, rec.handle, 12).catch(e => console.warn("TikTok transfer video import:", e.message));
+  }
   if (app.locals.recordLoginDevice) await app.locals.recordLoginDevice(id, req, true);
   const u = { id, email: em, raw_user_meta_data: JSON.stringify(meta) };
   const session = makeSession(u);

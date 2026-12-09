@@ -699,7 +699,7 @@ if (page === "upload") {
     const dropEl = document.querySelector("#uploadPageMount .up-drop");
     const fileEl = document.getElementById("upFile");
     const ttRow = document.querySelector("#uploadPageMount .up-tt-row");
-    const stkCard = document.querySelector("#uploadPageMount .up-tt-stk-card");
+    const stkCards = [...document.querySelectorAll("#uploadPageMount .up-tt-stk-card")];
     const studioBox = document.getElementById("upStudioBox");
     if (!body || !dropEl || !fileEl || document.getElementById("upModeBar")) return false;
 
@@ -730,36 +730,31 @@ if (page === "upload") {
       bar.querySelectorAll(".up-mode-pill[data-mode]").forEach(a => a.classList.toggle("act", a.dataset.mode === mode));
       const dropB = dropEl.querySelector("b");
       const dropSpan = dropEl.querySelector("span");
+      const showImport = mode === "import";
+      if (ttRow) ttRow.style.display = showImport ? "" : "none";
+      stkCards.forEach(c => { c.style.display = showImport ? "" : "none"; });
       if (mode === "studio") {
         if (titleEl) titleEl.textContent = "WebTok Studio & Templates";
         dropEl.style.display = "none";
         if (studioBox) studioBox.style.display = "";
-        if (ttRow) ttRow.style.display = "none";
-        if (stkCard) stkCard.style.display = "none";
       } else if (mode === "images") {
         if (titleEl) titleEl.textContent = "Upload images";
         fileEl.accept = "image/jpeg,image/png,image/webp,image/gif";
         if (dropB) dropB.textContent = "Choose images to upload";
-        if (dropSpan) dropSpan.textContent = "JPG, PNG, WebP, or GIF · Select multiple photos · Edit & add text in Studio";
+        if (dropSpan) dropSpan.textContent = "JPG, PNG, WebP, or GIF · Up to 1 GB · Edit & add text in Studio";
         dropEl.style.display = "";
         if (studioBox) studioBox.style.display = "";
-        if (ttRow) ttRow.style.display = "none";
-        if (stkCard) stkCard.style.display = "none";
       } else if (mode === "import") {
-        if (titleEl) titleEl.textContent = "Import from TikTok & Stickers";
+        if (titleEl) titleEl.textContent = "Import from TikTok, YouTube & Auto-Importer";
         dropEl.style.display = "none";
         if (studioBox) studioBox.style.display = "none";
-        if (ttRow) ttRow.style.display = "";
-        if (stkCard) stkCard.style.display = "";
       } else {
         if (titleEl) titleEl.textContent = "Upload videos";
         fileEl.accept = "video/mp4,video/webm,video/quicktime";
         if (dropB) dropB.textContent = "Choose videos to upload";
-        if (dropSpan) dropSpan.textContent = "MP4, WebM, or MOV · Edit in Studio · Add transitions, text, sounds & templates";
+        if (dropSpan) dropSpan.textContent = "MP4, WebM, or MOV · Up to 1 GB · Edit in Studio · Add transitions, text, sounds & templates";
         dropEl.style.display = "";
         if (studioBox) studioBox.style.display = "";
-        if (ttRow) ttRow.style.display = "none";
-        if (stkCard) stkCard.style.display = "none";
       }
     };
     applyMode();

@@ -5,7 +5,7 @@ const mountBandwidthOptimizer = require("./bandwidth");
 
 const GDRIVE_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
 const VIDEO_MIME_RE = /^(?:video\/(mp4|webm|quicktime|x-m4v)|image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm|x-m4a))$/i;
-const MAX_UPLOAD_BYTES = 105 * 1024 * 1024; // 105 MB hard cap
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB hard cap
 const VIDEO_CHUNK_BYTES = 2 * 1024 * 1024; // Clamp open-ended Range requests to 2 MB chunks to save Render bandwidth
 const OWNER_TTL_MS = 30 * 60 * 1000;
 

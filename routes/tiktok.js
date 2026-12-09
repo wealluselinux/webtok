@@ -501,7 +501,7 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
   }));
 
   async function downloadMediaBuffer(url, headers, isYouTube, signal) {
-    const MAX_BYTES = 100 * 1024 * 1024;
+    const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB limit
     const baseHeaders = { ...(headers || { "User-Agent": TT_UA }) };
 
     // YouTube throttles/cuts un-ranged requests; fetch in 2 MB Range chunks just like YouTube's player
@@ -531,7 +531,7 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
         const cm = /\/(\d+)$/.exec(cr);
         if (cm) {
           total = Number(cm[1]);
-          if (total > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+          if (total > MAX_BYTES) throw new HttpError(413, "Video exceeds 1 GB limit.");
         }
         const ab = await r.arrayBuffer();
         const chunkBuf = Buffer.from(ab);
@@ -544,14 +544,14 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
       }
       const full = Buffer.concat(parts);
       if (!full.length) throw new HttpError(502, "Downloaded video was empty.");
-      if (full.length > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+      if (full.length > MAX_BYTES) throw new HttpError(413, "Video exceeds 1 GB limit.");
       return { buf: full, contentType };
     }
 
     const vr = await fetch(url, { signal, redirect: "follow", headers: baseHeaders });
     if (!vr.ok) throw new HttpError(502, `Could not download video (${vr.status}).`);
     const len = Number(vr.headers.get("content-length") || 0);
-    if (len > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+    if (len > MAX_BYTES) throw new HttpError(413, "Video exceeds 1 GB limit.");
     const parts = [];
     let received = 0;
     const reader = vr.body?.getReader ? vr.body.getReader() : null;
@@ -562,13 +562,12 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
           if (done) break;
           if (value && value.byteLength) {
             received += value.byteLength;
-            if (received > MAX_BYTES) throw new HttpError(413, "Video exceeds 100 MB limit.");
+            if (received > MAX_BYTES) throw new HttpError(413, "Video exceeds 1 GB limit.");
             parts.push(Buffer.from(value));
           }
         }
       } catch (err) {
         if (err instanceof HttpError) throw err;
-        // If upstream closed early after sending valid data, keep what arrived if substantial
         if (!parts.length) throw err;
       }
     } else {
@@ -927,6 +926,63 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     const sch = (await run("SELECT * FROM tiktok_auto_schedules WHERE id = ? AND user_id = ?", [String(req.params.id || ""), uid]))[0];
     if (!sch) throw new HttpError(404, "Schedule not found");
     return { data: await runOneTikTokSchedule(sch), error: null };
+  }));
+
+  async function importTikTokVideosForUser(uid, tiktokUsername, maxCount = 10) {
+    const clean = String(tiktokUsername || "").replace(/^@+/, "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 40);
+    if (!clean) return { imported: 0, skipped: 0, totalFound: 0, details: "Invalid TikTok username." };
+    const { videos, sourceInfo } = await fetchTikTokProfileVideos(clean);
+    if (!videos.length) {
+      return { imported: 0, skipped: 0, totalFound: 0, details: `No public videos found for @${clean} (${sourceInfo || "no match"})` };
+    }
+    const existing = await run("SELECT video_url, title FROM videos WHERE user_id = ? ORDER BY created_at DESC LIMIT 200", [uid]);
+    const existingSet = new Set(existing.map(r => String(r.video_url || "")));
+    const existingTitles = new Set(existing.map(r => String(r.title || "").toLowerCase()));
+    const limitN = Math.max(1, Math.min(25, Number(maxCount) || 10));
+    let imported = 0, skipped = 0;
+    const createdIds = [];
+    for (const v of videos.slice(0, limitN)) {
+      if (!v.playUrl || existingSet.has(v.playUrl) || (v.title && existingTitles.has(v.title.toLowerCase()))) {
+        skipped++;
+        continue;
+      }
+      const id = crypto.randomUUID(), ts = nowIso();
+      const tags = (Array.isArray(v.hashtags) && v.hashtags.length) ? v.hashtags : ["#tiktok", "#webtok"];
+      const isPhoto = v.mediaType === "photo" && Array.isArray(v.images) && v.images.length > 0;
+      try {
+        await db.execute({
+          sql: "INSERT INTO videos (id, user_id, title, description, video_url, orientation, hashtags, media_type, photos, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+          args: [id, uid, v.title || "TikTok Video", v.description || null, v.playUrl, "portrait", JSON.stringify(tags), isPhoto ? "photo" : "video", JSON.stringify(isPhoto ? v.images : []), ts]
+        });
+      } catch {
+        await db.execute({
+          sql: "INSERT INTO videos (id, user_id, title, video_url, hashtags, created_at) VALUES (?,?,?,?,?,?)",
+          args: [id, uid, v.title || "TikTok Video", v.playUrl, JSON.stringify(tags), ts]
+        });
+      }
+      if (isPhoto && v.audioUrl && /^https?:\/\//i.test(v.audioUrl)) {
+        await db.execute({
+          sql: "INSERT INTO video_sound_tracks (video_id, user_id, title, artist, audio_url, source, cover_url, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, audio_url=excluded.audio_url, source=excluded.source, updated_at=excluded.updated_at",
+          args: [id, uid, v.audioTitle || `@${clean} Sound`, v.audioAuthor || `@${clean}`, v.audioUrl, "tiktok", null, ts]
+        }).catch(() => {});
+      }
+      existingSet.add(v.playUrl);
+      if (v.title) existingTitles.add(v.title.toLowerCase());
+      createdIds.push(id);
+      imported++;
+    }
+    return { imported, skipped, totalFound: videos.length, sourceInfo, createdIds };
+  }
+
+  app.locals.importTikTokVideosForUser = importTikTokVideosForUser;
+
+  app.post("/api/tiktok/import-account-videos", limit(15, 600000), wrap(async req => {
+    const uid = uidFrom(req); if (!uid) throw new HttpError(401, "Sign in required");
+    const handle = String(req.body?.username || "").replace(/^@+/, "").trim();
+    if (!handle) throw new HttpError(400, "Enter a TikTok @username.");
+    const maxCount = Math.max(1, Math.min(25, Math.floor(Number(req.body?.max || 10))));
+    const res = await importTikTokVideosForUser(uid, handle, maxCount);
+    return { data: res, error: null };
   }));
 
   app.delete("/api/tiktok-schedules/:id", wrap(async req => {

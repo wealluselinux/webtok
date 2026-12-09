@@ -1,5 +1,5 @@
 /* Dedicated /upload studio & batch upload (R2 direct upload + status bar + ETA + AI safety check + sound picker + TikTok URL importer) */
-const MAX_INPUT_BYTES = 100 * 1024 * 1024;
+const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 1 GB
 let upQueue = [], uploadUIReady = false, uploadedSounds = [], upPreviewAudio = null, upPreviewIdx = -1;
 const _parseTags = s => typeof parseTags === "function"
   ? parseTags(s)
@@ -406,6 +406,27 @@ function initFullUploadUI(targetEl) {
         <input type="url" id="upTiktokUrl" placeholder="Or paste a TikTok (video or photo post), YouTube video, or YouTube Shorts link…" style="flex:1;min-width:220px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
         <button type="button" class="btn primary" id="upTiktokBtn">Import Post</button>
       </div>
+      <div class="up-tt-stk-card up-tt-auto-card" id="upTtAutoCard">
+        <div class="up-tt-stk-head">
+          <b style="font-size:14.5px;display:inline-flex;align-items:center;gap:6px"><span class="ms" style="font-size:19px;color:var(--primary)">sync</span>TikTok Account Importer &amp; Auto-Importer</b>
+          <span style="font-size:12px;color:var(--muted)">Import videos from a TikTok account or auto-import new posts on a schedule</span>
+        </div>
+        <div class="up-tt-stk-row">
+          <input type="text" id="upTtAcctUser" placeholder="@tiktok_username" style="flex:1;min-width:170px;background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;outline:0">
+          <select id="upTtAutoInt" style="background:var(--bg);border:0;border-radius:999px;padding:10px 14px;color:var(--text);font:inherit;font-size:13px;outline:0">
+            <option value="10">Every 10 min</option>
+            <option value="30" selected>Every 30 min</option>
+            <option value="60">Every 1 hour</option>
+            <option value="360">Every 6 hours</option>
+            <option value="1440">Every 24 hours</option>
+          </select>
+          <button type="button" class="btn primary sm" id="upTtAcctImportBtn">Import Videos Now</button>
+          <button type="button" class="btn tonal sm" id="upTtAutoAddBtn">+ Auto-Import</button>
+        </div>
+        <div class="hint" id="upTtAutoHint" style="margin:0"></div>
+        <div id="upTtAutoList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+
       <div class="up-tt-stk-card">
         <div class="up-tt-stk-head">
           <b style="font-size:14px;display:inline-flex;align-items:center;gap:6px"><span class="ms" style="font-size:18px;color:var(--primary)">emoji_emotions</span>Grab Stickers from TikTok Comments</b>
@@ -789,6 +810,114 @@ function initFullUploadUI(targetEl) {
       window.openWebTokStudio({ initialFiles: [], onExport: addExportedToQueue });
     };
   }
+
+  // Wire TikTok Account Importer & Auto-Importer Schedules
+  async function ttAutoFetch(url, opts = {}) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session?.access_token) { location.href = "/login"; return null; }
+    const r = await fetch(url, {
+      ...opts,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token, ...(opts.headers || {}) }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(j.error?.message || `Request failed (${r.status})`);
+    return j.data;
+  }
+
+  async function loadTtAutoSchedules() {
+    const box = $("upTtAutoList");
+    if (!box) return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session?.access_token) return;
+      const list = await ttAutoFetch("/api/tiktok-schedules");
+      if (!Array.isArray(list) || !list.length) {
+        box.innerHTML = '<div style="font-size:12px;color:var(--muted)">No active auto-importer schedules yet. Enter a TikTok @username and click <b>+ Auto-Import</b>!</div>';
+        return;
+      }
+      box.innerHTML = "";
+      list.forEach(s => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--bg);padding:10px 14px;border-radius:16px";
+        row.innerHTML = `
+          <div style="min-width:0;flex:1">
+            <div style="font-weight:700;font-size:13.5px">@${escapeHtml(s.tiktok_username)} · Every ${s.interval_minutes}m <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:${s.enabled ? "rgba(74,222,128,.18)" : "rgba(255,255,255,.1)"};color:${s.enabled ? "#4ade80" : "var(--muted)"}">${s.enabled ? "Active" : "Paused"}</span></div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">${escapeHtml(s.last_status || "Waiting for next run")}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn sm primary" data-run>Run Now</button>
+            <button type="button" class="btn sm tonal" data-tog>${s.enabled ? "Pause" : "Resume"}</button>
+            <button type="button" class="btn sm" data-del style="background:#dc2626;color:#fff">Delete</button>
+          </div>`;
+        row.querySelector("[data-run]").onclick = async b => {
+          const btn = b.currentTarget;
+          btn.disabled = true; btn.textContent = "Running…";
+          try {
+            const res = await ttAutoFetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/run`, { method: "POST" });
+            $("upTtAutoHint").textContent = res?.posted ? `Posted "${res.posted}"!` : (res?.details || "Checked account.");
+            loadTtAutoSchedules();
+          } catch (err) { $("upTtAutoHint").textContent = err.message; btn.disabled = false; btn.textContent = "Run Now"; }
+        };
+        row.querySelector("[data-tog]").onclick = async () => {
+          await ttAutoFetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}/toggle`, { method: "POST" }).catch(() => {});
+          loadTtAutoSchedules();
+        };
+        row.querySelector("[data-del]").onclick = async () => {
+          await ttAutoFetch(`/api/tiktok-schedules/${encodeURIComponent(s.id)}`, { method: "DELETE" }).catch(() => {});
+          loadTtAutoSchedules();
+        };
+        box.appendChild(row);
+      });
+    } catch {}
+  }
+
+  if ($("upTtAcctImportBtn")) {
+    $("upTtAcctImportBtn").onclick = async () => {
+      const uname = ($("upTtAcctUser")?.value || "").trim().replace(/^@+/, "");
+      const hint = $("upTtAutoHint");
+      if (!uname) { hint.textContent = "Enter a TikTok @username first."; return; }
+      const btn = $("upTtAcctImportBtn");
+      btn.disabled = true; btn.textContent = "Importing…";
+      hint.textContent = `Fetching public videos from @${uname}…`;
+      try {
+        const res = await ttAutoFetch("/api/tiktok/import-account-videos", {
+          method: "POST",
+          body: JSON.stringify({ username: uname, max: 12 })
+        });
+        hint.textContent = res.imported > 0
+          ? `Imported ${res.imported} video(s) from @${uname} onto your profile!${res.skipped ? ` (${res.skipped} already imported)` : ""}`
+          : (res.details || `No new public videos found for @${uname}.`);
+      } catch (err) {
+        hint.textContent = err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = "Import Videos Now";
+      }
+    };
+  }
+
+  if ($("upTtAutoAddBtn")) {
+    $("upTtAutoAddBtn").onclick = async () => {
+      const uname = ($("upTtAcctUser")?.value || "").trim().replace(/^@+/, "");
+      const mins = Number($("upTtAutoInt")?.value || 30);
+      const hint = $("upTtAutoHint");
+      if (!uname) { hint.textContent = "Enter a TikTok @username first."; return; }
+      const btn = $("upTtAutoAddBtn");
+      btn.disabled = true;
+      try {
+        await ttAutoFetch("/api/tiktok-schedules", {
+          method: "POST",
+          body: JSON.stringify({ tiktokUsername: uname, intervalMinutes: mins, tzOffsetMin: new Date().getTimezoneOffset() })
+        });
+        hint.textContent = `Auto-Importer added for @${uname} (every ${mins}m)!`;
+        loadTtAutoSchedules();
+      } catch (err) {
+        hint.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+  loadTtAutoSchedules();
 }
 
 function renderUpQueue() {
@@ -820,7 +949,7 @@ function renderUpQueue() {
       <div class="up-fields">
         <div class="up-meta">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(isPhoto && filesList.length > 1 ? `${filesList.length} photos (${item.file.name}…)` : item.file.name)} (${mb} MB)</span>
-          <span data-st="${idx}" style="font-weight:700;color:${over ? "var(--bad)" : "var(--primary)"}">${over ? "Over 100 MB" : escapeHtml(item.status)}</span>
+          <span data-st="${idx}" style="font-weight:700;color:${over ? "var(--bad)" : "var(--primary)"}">${over ? "Over 1 GB" : escapeHtml(item.status)}</span>
         </div>
         ${extraThumbsHtml}
         <input type="text" class="up-title" value="${escapeHtml(item.title)}" placeholder="${isPhoto ? "Photo post title" : "Video name / title"}" maxlength="100" style="background:var(--bg)">
@@ -981,7 +1110,7 @@ async function submitBatchUpload() {
   };
   const valid = upQueue.filter(it => !isItemOversized(it));
   if (!valid.length) {
-    $("upHint").textContent = upQueue.length ? "All selected files exceed 100 MB." : "Pick one or more video or photo files first.";
+    $("upHint").textContent = upQueue.length ? "All selected files exceed 1 GB." : "Pick one or more video or photo files first.";
     $("upHint").className = "hint bad";
     return;
   }
@@ -996,7 +1125,7 @@ async function submitBatchUpload() {
     let okCount = 0;
     for (let i = 0; i < upQueue.length; i++) {
       const item = upQueue[i];
-      if (isItemOversized(item)) { item.status = "Skipped (>100 MB)"; continue; }
+      if (isItemOversized(item)) { item.status = "Skipped (>1 GB)"; continue; }
       const tags = _parseTags(item.tags || "");
       if (tags.length < 1 || tags.length > 5) {
         item.status = "Add 1-5 hashtags";
