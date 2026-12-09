@@ -216,11 +216,11 @@
   /* ---------- Live Chat + Stickers + Emojis ---------- */
   function renderChatBody(text) {
     const raw = String(text || "").trim();
-    const su = /^\[sticker_url:(https?:\/\/[^\]]+|\/[^\]]+)\]$/.exec(raw);
+    const su = /^\[sticker_url:(https?:\/\/[^\]]+|\/(?!\/)[^\]]+)\]$/.exec(raw);
     if (su) return `<img class="lv-cm-stk" src="${esc(su[1])}" alt="sticker">`;
     const sbMatch = /^\[sticker:([^\]]+)\]$/.exec(raw);
     if (sbMatch) {
-      const f = sbMatch[1], url = `/stickers/${encodeURIComponent(f)}`;
+      const f = sbMatch[1], url = f.startsWith("/") ? f : `/stickers/${encodeURIComponent(f)}`;
       if (/\.json$/i.test(f)) return `<div class="lv-cm-stk" data-lottie="${esc(url)}"></div>`;
       return `<img class="lv-cm-stk" src="${esc(url)}" alt="sticker">`;
     }

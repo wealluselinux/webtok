@@ -355,19 +355,21 @@ $("commentsDlg").addEventListener("close", () => {
 });
 function commentBody(tx) {
   const raw = (tx || "").trim();
-  const mu = /\[sticker_url:(https?:\/\/[^\]]+)\]/i.exec(raw);
-  const m = /\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]/i.exec(raw);
+  const mu = /\[sticker_url:(https?:\/\/[^\]]+|\/(?!\/)[^\]]+)\]/i.exec(raw);
+  const m = /\[sticker:((?:\/(?!\/)[^\]]+)|(?:[^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json)))\]/i.exec(raw);
   if (mu || m) {
     const matchTag = (mu || m)[0];
     const textPart = raw.replace(matchTag, "").trim();
     let stkHtml = "";
     if (mu) {
-      stkHtml = `<img class="cmt-stk" src="${escapeHtml(mu[1])}" alt="sticker">`;
+      stkHtml = `<img class="cmt-stk" src="${escapeHtml(mu[1])}" alt="sticker" loading="lazy">`;
+    } else if (m[1].startsWith("/")) {
+      stkHtml = `<img class="cmt-stk" src="${escapeHtml(m[1])}" alt="sticker" loading="lazy">`;
     } else {
       const url = `/stickers/${encodeURIComponent(m[1])}`;
       stkHtml = /\.json$/i.test(m[1])
         ? `<div class="cmt-stk lottie-stk" data-src="${url}"></div>`
-        : `<img class="cmt-stk" src="${url}" alt="sticker">`;
+        : `<img class="cmt-stk" src="${url}" alt="sticker" loading="lazy">`;
     }
     return `${textPart ? `<div class="cmt-t">${escapeHtml(textPart)}</div>` : ""}${stkHtml}`;
   }

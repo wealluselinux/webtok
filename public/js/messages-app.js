@@ -22,12 +22,12 @@ function groupAvatarHtml(g){
 let lottieP=null;
 function ensureLottie(){if(window.lottie)return Promise.resolve(window.lottie);return lottieP||(lottieP=new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/lottie-web@5.12.2/build/player/lottie.min.js";s.onload=()=>ok(window.lottie);s.onerror=no;document.head.appendChild(s)}))}
 async function lottieIn(el,path){try{(await ensureLottie()).loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path})}catch(e){console.warn(e)}}
-const STK=/\[sticker:([^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json))\]/i;
-const STKU=/\[sticker_url:(https?:\/\/[^\]]+)\]/i;
+const STK=/\[sticker:((?:\/(?!\/)[^\]]+)|(?:[^\]\/\\]+\.(?:png|gif|webp|jpe?g|svg|json)))\]/i;
+const STKU=/\[sticker_url:(https?:\/\/[^\]]+|\/(?!\/)[^\]]+)\]/i;
 const VSHARE=/^\[video_share:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 const SINV=/^\[server_invite:([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
 const GINV=/^\[game_invite:([^|\]]+)\|([^|\]]+)\|([^\]]*)\](?:\n([\s\S]*))?$/;
-function stickerEl(file){const url="/stickers/"+encodeURIComponent(file);if(/\.json$/i.test(file)){const b=document.createElement("div");b.className="stk-box";lottieIn(b,url);return b}const i=document.createElement("img");i.src=url;i.alt="sticker";i.loading="lazy";return i}
+function stickerEl(file){const url=file.startsWith("/")?file:"/stickers/"+encodeURIComponent(file);if(/\.json$/i.test(file)){const b=document.createElement("div");b.className="stk-box";lottieIn(b,url);return b}const i=document.createElement("img");i.src=url;i.alt="sticker";i.loading="lazy";return i}
 function api(url, opts={}){return fetch(url,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...(opts.headers||{})}}).then(async r=>{const raw=await r.text();let j={};try{j=JSON.parse(raw)}catch{}if(!r.ok||j.error)throw new Error(j.error?.message||j.message||(raw?`HTTP ${r.status}: ${raw.slice(0,140)}`:`HTTP ${r.status} ${r.statusText||"Request failed"}`));return j.data})}
 
 function renderBubbleBody(d, text) {

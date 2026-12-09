@@ -350,12 +350,12 @@
   function renderMessageContent(body) {
     const raw = String(body || "").trim();
     // Web Tok sticker_url or built-in sticker
-    const su = /^\[sticker_url:(https?:\/\/[^\]]+|\/[^\]]+)\]$/.exec(raw);
+    const su = /^\[sticker_url:(https?:\/\/[^\]]+|\/(?!\/)[^\]]+)\]$/.exec(raw);
     if (su) return `<img class="srv-chat-sticker" src="${esc(su[1])}" alt="sticker" loading="lazy">`;
     const sbMatch = /^\[sticker:([^\]]+)\]$/.exec(raw);
     if (sbMatch) {
       const f = sbMatch[1];
-      const url = `/stickers/${encodeURIComponent(f)}`;
+      const url = f.startsWith("/") ? f : `/stickers/${encodeURIComponent(f)}`;
       if (/\.json$/i.test(f)) return `<div class="srv-chat-lottie" data-lottie="${esc(url)}"></div>`;
       return `<img class="srv-chat-sticker" src="${esc(url)}" alt="sticker" loading="lazy">`;
     }

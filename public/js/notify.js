@@ -27,7 +27,7 @@
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     if (document.hasFocus() && location.pathname.startsWith("/messages")) return;   // you're already looking at chats
     const m = list[0], name = m.display_name || m.username || "Someone";
-    const body = /^\[sticker:/.test(m.body || "") ? "Sent you a sticker" : String(m.body || "").slice(0, 120);
+    const body = /\[sticker(?:_url)?:[^\]]+\]/i.test(m.body || "") ? "Sent you a sticker" : String(m.body || "").slice(0, 120);
     const n = new Notification(list.length > 1 ? `${name} (${list.length} new messages)` : name, { body, icon: "/images/logo.png", tag: "wt-msg-" + m.sender_id });
     n.onclick = () => { window.focus(); location.href = "/messages#" + m.sender_id; n.close(); };
   }
