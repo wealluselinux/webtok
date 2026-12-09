@@ -332,7 +332,7 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     } else if (/^\/shorts\/([A-Za-z0-9_-]{11})/i.test(parsed.pathname)) {
       id = RegExp.$1;
       isShort = true;
-    } else if (/^\/embed\/([A-Za-z0-9_-]{11})/i.test(parsed.pathname)) {
+    } else if (/^\/(?:embed|live|v)\/([A-Za-z0-9_-]{11})/i.test(parsed.pathname)) {
       id = RegExp.$1;
     } else {
       id = parsed.searchParams.get("v") || "";
@@ -340,24 +340,73 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? { id, isShort } : null;
   }
 
+  async function fetchYouTubeViaYtDlp(videoId) {
+    const { execFile } = require("child_process");
+    return new Promise(resolve => {
+      const url = `https://www.youtube.com/watch?v=${videoId}`;
+      execFile("yt-dlp", [
+        "--no-playlist", "--no-warnings", "-J",
+        "-f", "best[ext=mp4][vcodec!=none][acodec!=none][height<=1080]/best[ext=mp4]/best",
+        url
+      ], { timeout: 22000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        try {
+          const info = JSON.parse(stdout);
+          const playUrl = info.url || (Array.isArray(info.requested_formats) && info.requested_formats[0]?.url) || "";
+          if (!playUrl) return resolve(null);
+          const w = Number(info.width || 0), h = Number(info.height || 0);
+          resolve({
+            playUrl,
+            headers: info.http_headers || { "User-Agent": "Mozilla/5.0", "Referer": "https://www.youtube.com/" },
+            title: String(info.title || "").trim(),
+            description: String(info.description || "").trim(),
+            author: String(info.uploader || info.channel || "").trim(),
+            isShort: h > w && h > 0
+          });
+        } catch { resolve(null); }
+      });
+    });
+  }
+
   async function fetchYouTubePlayer(videoId) {
+    // 1. Try local yt-dlp first if installed on the host (most reliable for YouTube)
+    const ytdlpRes = await fetchYouTubeViaYtDlp(videoId);
+    if (ytdlpRes?.playUrl) return ytdlpRes;
+
+    // 2. Try YouTube InnerTube player clients
     const clients = [
       {
+        name: "ANDROID_VR",
+        body: { context: { client: { clientName: "ANDROID_VR", clientVersion: "1.60.19", deviceMake: "Oculus", deviceModel: "Quest 3", osName: "Android", osVersion: "12L", androidSdkVersion: 32, hl: "en", gl: "US" } }, videoId },
+        ua: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+      },
+      {
         name: "IOS",
-        body: { context: { client: { clientName: "IOS", clientVersion: "19.29.1", deviceModel: "iPhone16,2", hl: "en", gl: "US" } }, videoId },
-        ua: "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
+        body: { context: { client: { clientName: "IOS", clientVersion: "20.10.4", deviceMake: "Apple", deviceModel: "iPhone16,2", osName: "iPhone", osVersion: "18.3.2.22D82", hl: "en", gl: "US" } }, videoId },
+        ua: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
       },
       {
         name: "ANDROID",
-        body: { context: { client: { clientName: "ANDROID", clientVersion: "19.29.37", androidSdkVersion: 34, hl: "en", gl: "US" } }, videoId },
-        ua: "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
+        body: { context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 34, hl: "en", gl: "US" } }, videoId },
+        ua: "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+      },
+      {
+        name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        body: {
+          context: {
+            client: { clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER", clientVersion: "2.0", hl: "en", gl: "US" },
+            thirdParty: { embedUrl: "https://www.youtube.com/" }
+          },
+          videoId
+        },
+        ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
       }
     ];
     for (const c of clients) {
       try {
         const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "User-Agent": c.ua },
+          headers: { "Content-Type": "application/json", "User-Agent": c.ua, "Origin": "https://www.youtube.com" },
           body: JSON.stringify(c.body),
           signal: AbortSignal.timeout(12000)
         });
@@ -366,7 +415,8 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
         const formats = Array.isArray(j?.streamingData?.formats) ? j.streamingData.formats : [];
         const mp4 = formats
           .filter(f => f.url && /video\/mp4/i.test(f.mimeType || ""))
-          .sort((a, b) => (Number(b.height || 0) - Number(a.height || 0)))[0];
+          .sort((a, b) => (Number(b.height || 0) - Number(a.height || 0)))[0]
+          || formats.find(f => f.url);
         if (mp4?.url) {
           const vd = j.videoDetails || {};
           return {
@@ -375,6 +425,33 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
             title: String(vd.title || "").trim(),
             description: String(vd.shortDescription || "").trim(),
             author: String(vd.author || "").trim(),
+            isShort: Number(mp4.height || 0) > Number(mp4.width || 0)
+          };
+        }
+      } catch {}
+    }
+
+    // 3. Fallback to public Piped API instances
+    const pipedHosts = ["https://pipedapi.kavin.rocks", "https://pipedapi.adminforge.de"];
+    for (const host of pipedHosts) {
+      try {
+        const r = await fetch(`${host}/streams/${encodeURIComponent(videoId)}`, {
+          headers: { "User-Agent": "Mozilla/5.0" },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!r.ok) continue;
+        const j = await r.json().catch(() => null);
+        const streams = Array.isArray(j?.videoStreams) ? j.videoStreams : [];
+        const mp4 = streams
+          .filter(s => s.url && !s.videoOnly && /mp4/i.test(s.mimeType || s.format || ""))
+          .sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0))[0];
+        if (mp4?.url) {
+          return {
+            playUrl: mp4.url,
+            headers: { "User-Agent": "Mozilla/5.0" },
+            title: String(j.title || "").trim(),
+            description: String(j.description || "").replace(/<[^>]+>/g, " ").trim(),
+            author: String(j.uploader || "").trim(),
             isShort: Number(mp4.height || 0) > Number(mp4.width || 0)
           };
         }
