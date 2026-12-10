@@ -963,9 +963,16 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
   setInterval(async () => {
     try {
       await ensure();
-      const rows = await run("SELECT * FROM tiktok_auto_schedules WHERE enabled = 1");
+      const rows = await run("SELECT s.*, u.id AS existing_uid FROM tiktok_auto_schedules s LEFT JOIN users u ON u.id = s.user_id WHERE s.enabled = 1");
       const now = Date.now();
       for (const sch of rows) {
+        if (!sch.existing_uid) {
+          await db.execute({
+            sql: "UPDATE tiktok_auto_schedules SET enabled = 0, last_status = ? WHERE id = ?",
+            args: ["Paused (owner account deleted)", sch.id]
+          }).catch(() => {});
+          continue;
+        }
         const minMs = Math.max(5, Number(sch.interval_minutes || 10)) * 60000;
         const lastMs = sch.last_run_at ? Date.parse(sch.last_run_at) : 0;
         if (now - lastMs >= minMs) await runOneTikTokSchedule(sch).catch(() => {});
@@ -1340,8 +1347,41 @@ module.exports = function mountTiktok({ app, db, run, wrap, uidFrom, HttpError, 
     await ensure();
     const [logs, schedules] = await Promise.all([
       run("SELECT l.*, p.username AS owner_username FROM tiktok_auto_logs l LEFT JOIN profiles p ON p.id = l.user_id ORDER BY l.created_at DESC LIMIT 60"),
-      run("SELECT s.*, p.username AS owner_username FROM tiktok_auto_schedules s LEFT JOIN profiles p ON p.id = s.user_id ORDER BY s.created_at DESC")
+      run("SELECT s.*, p.username AS owner_username, CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS owner_exists FROM tiktok_auto_schedules s LEFT JOIN profiles p ON p.id = s.user_id LEFT JOIN users u ON u.id = s.user_id ORDER BY s.created_at DESC")
     ]);
     return { data: { logs, schedules }, error: null };
   }));
+
+  app.post("/api/admin/tiktok-schedules/:id/toggle", wrap(async req => {
+    const me = needAdmin(req);
+    await ensure();
+    const id = String(req.params.id || "");
+    const sch = (await run("SELECT * FROM tiktok_auto_schedules WHERE id = ?", [id]))[0];
+    if (!sch) throw new HttpError(404, "Schedule not found");
+    const nextEnabled = sch.enabled ? 0 : 1;
+    const staffProf = (await run("SELECT username FROM profiles WHERE id = ?", [me.uid]))[0];
+    const staffName = staffProf?.username || me.role || "staff";
+    const statusText = nextEnabled ? `Resumed by @${staffName}` : `Turned off by @${staffName}`;
+    await db.execute({
+      sql: "UPDATE tiktok_auto_schedules SET enabled = ?, last_status = ? WHERE id = ?",
+      args: [nextEnabled, statusText, id]
+    });
+    await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, nextEnabled ? "resumed" : "stopped", statusText);
+    return { data: { id, enabled: nextEnabled, last_status: statusText }, error: null };
+  }));
+
+  async function handleAdminDeleteSchedule(req) {
+    const me = needAdmin(req);
+    await ensure();
+    const id = String(req.params.id || "");
+    const sch = (await run("SELECT * FROM tiktok_auto_schedules WHERE id = ?", [id]))[0];
+    if (!sch) throw new HttpError(404, "Schedule not found");
+    const staffProf = (await run("SELECT username FROM profiles WHERE id = ?", [me.uid]))[0];
+    const staffName = staffProf?.username || me.role || "staff";
+    await db.execute({ sql: "DELETE FROM tiktok_auto_schedules WHERE id = ?", args: [id] });
+    await logAutoUpload(sch.id, sch.user_id, sch.tiktok_username, "deleted", `Deleted by @${staffName}`);
+    return { data: true, error: null };
+  }
+  app.delete("/api/admin/tiktok-schedules/:id", wrap(handleAdminDeleteSchedule));
+  app.post("/api/admin/tiktok-schedules/:id/delete", wrap(handleAdminDeleteSchedule));
 };

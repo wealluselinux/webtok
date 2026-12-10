@@ -430,6 +430,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
       { sql: "DELETE FROM profiles WHERE id = ?", args: [uid] },
       { sql: "DELETE FROM users WHERE id = ?", args: [uid] }
     ], "write");
+    await db.execute({ sql: "DELETE FROM tiktok_auto_schedules WHERE user_id = ?", args: [uid] }).catch(() => {});
     if (r2Keys.length && removeFromR2) await removeFromR2(r2Keys).catch(() => {});
     forget(uid);
     await log(me, "delete_user", label(t));
@@ -577,6 +578,7 @@ module.exports = function mountAdmin({ app, db, run, wrap, HttpError, limit, now
         { sql: "DELETE FROM profiles WHERE id = ?", args: [uid] },
         { sql: "DELETE FROM users WHERE id = ?", args: [uid] }
       ], "write");
+      await db.execute({ sql: "DELETE FROM tiktok_auto_schedules WHERE user_id = ?", args: [uid] }).catch(() => {});
       forget(uid);
     }
     if (allR2Keys.length && removeFromR2) {

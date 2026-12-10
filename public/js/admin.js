@@ -422,7 +422,7 @@ async function loadApps() {
   });
 }
 
-/* ----- tiktok auto-uploader logs (admin + co_owner + owner) ----- */
+/* ----- tiktok auto-uploader logs (moderator + admin + co_owner + owner) ----- */
 async function loadTikTokLogs() {
   const box = $("ttLogs");
   if (!box) return;
@@ -438,13 +438,60 @@ async function loadTikTokLogs() {
   if (!schedules.length) {
     box.append(h("div", { class: "msg", text: "No active TikTok auto-upload schedules." }));
   } else {
-    schedules.forEach(s => box.append(h("div", { class: "card line" },
-      h("div", {},
-        h("div", { class: "name", text: `@${s.tiktok_username} · Every ${s.interval_minutes}m (${s.enabled ? "Active" : "Paused"})` }),
-        h("div", { class: "sub", text: `Owner: @${s.owner_username || "user"} · ${s.last_status || "Waiting"}` })
-      ),
-      h("div", { class: "sub", text: s.last_run_at ? "Last run " + when(s.last_run_at) : "Not run yet" })
-    )));
+    schedules.forEach(s => {
+      const ownerLabel = s.owner_exists === 0
+        ? "Deleted account"
+        : `@${s.owner_username || "user"}`;
+      const toggleBtn = h("button", {
+        class: "btn " + (s.enabled ? "d" : "p"),
+        text: s.enabled ? "Turn Off" : "Turn On",
+        onclick: async () => {
+          toggleBtn.disabled = true;
+          const res = await api(`/api/admin/tiktok-schedules/${encodeURIComponent(s.id)}/toggle`, {});
+          if (res.error) {
+            alert(res.error.message);
+            toggleBtn.disabled = false;
+            return;
+          }
+          loadTikTokLogs();
+        }
+      });
+      const delBtn = h("button", {
+        class: "btn d",
+        text: "Delete",
+        onclick: async () => {
+          const ok = typeof wtConfirm === "function"
+            ? await wtConfirm({
+                title: `Delete @${s.tiktok_username} auto-uploader?`,
+                message: `This will permanently remove the TikTok auto-upload schedule for @${s.tiktok_username} (Owner: ${ownerLabel}).`,
+                confirmText: "Delete",
+                danger: true
+              })
+            : confirm(`Delete TikTok auto-uploader for @${s.tiktok_username}?`);
+          if (!ok) return;
+          delBtn.disabled = true;
+          const res = await api(`/api/admin/tiktok-schedules/${encodeURIComponent(s.id)}/delete`, {});
+          if (res.error) {
+            alert(res.error.message);
+            delBtn.disabled = false;
+            return;
+          }
+          loadTikTokLogs();
+        }
+      });
+      box.append(h("div", { class: "card" },
+        h("div", { class: "line" },
+          h("div", {},
+            h("span", { class: "name", text: `@${s.tiktok_username} · Every ${s.interval_minutes}m` }),
+            h("span", { class: "badge " + (s.enabled ? "ok" : "bad"), style: "margin-left:8px", text: s.enabled ? "Active" : "Off" }),
+            s.owner_exists === 0 ? h("span", { class: "badge bad", style: "margin-left:6px", text: "Deleted account" }) : "",
+            h("div", { class: "sub", text: `Owner: ${ownerLabel} · ${s.last_status || "Waiting"}` })
+          ),
+          h("div", { class: "sub", text: s.last_run_at ? "Last run " + when(s.last_run_at) : "Not run yet" })
+        ),
+        h("div", { class: "acts", style: "margin-top:8px" }, toggleBtn, delBtn)
+      ));
+    });
   }
   box.append(h("h2", { text: "Recent Auto-Uploader Runs", style: "margin:16px 0 8px" }));
   if (!logs.length) {
@@ -453,9 +500,9 @@ async function loadTikTokLogs() {
     logs.forEach(l => box.append(h("div", { class: "card" },
       h("div", { class: "line" },
         h("div", {},
-          h("span", { class: "badge " + (l.status === "posted" ? "ok" : l.status === "night_pause" ? "" : "bad"), text: l.status }),
+          h("span", { class: "badge " + (l.status === "posted" || l.status === "resumed" ? "ok" : l.status === "night_pause" ? "" : "bad"), text: l.status }),
           h("span", { class: "name", style: "margin-left:8px", text: `@${l.tiktok_username}` }),
-          h("span", { class: "sub", text: `  (owner: @${l.owner_username || "user"})` })
+          h("span", { class: "sub", text: `  (owner: ${l.owner_username ? "@" + l.owner_username : "deleted/unknown"})` })
         ),
         h("div", { class: "sub", text: when(l.created_at) })
       ),
@@ -692,7 +739,6 @@ let qt = null; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(loadUs
   if (["owner", "co_owner"].includes(me)) $("logTab")?.classList.remove("hidden");
   if (me === "moderator") {
     $("appsTab")?.classList.add("hidden");
-    $("ttLogsTab")?.classList.add("hidden");
   }
   loadUsers();
 })();
